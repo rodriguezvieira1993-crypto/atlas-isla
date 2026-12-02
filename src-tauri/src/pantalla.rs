@@ -3,6 +3,7 @@
 //! aviso que usa para no mostrar notificaciones en esos momentos.
 
 use std::time::Duration;
+use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Manager};
 
 #[cfg(windows)]
@@ -30,6 +31,11 @@ pub fn vigilar(app: AppHandle) {
             std::thread::sleep(Duration::from_secs(2));
             let ocupada = pantalla_ocupada();
             if ocupada == escondida {
+                continue;
+            }
+            // Pausada desde el launcher: no vuelve a salir sola.
+            if !ocupada && app.state::<crate::Isla>().pausada.load(Ordering::Relaxed) {
+                escondida = false;
                 continue;
             }
             if let Some(isla) = app.get_webview_window("isla") {

@@ -7,7 +7,7 @@
 //! 2. `revisar_codigo`: se pregunta si la persona ya aprobó; al aprobar llega la clave y se guarda.
 //! 3. `api_get` / `api_post`: pedidos con la clave. Un 401 = la desconectaron: se borra la clave.
 
-use crate::{clave, solo_isla, BASE};
+use crate::{clave, solo_local, BASE};
 use serde_json::{json, Value};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -41,7 +41,7 @@ fn nombre_equipo() -> String {
 
 #[tauri::command]
 pub fn estado_conexion(window: Window) -> Result<bool, String> {
-    solo_isla(&window)?;
+    solo_local(&window)?;
     Ok(clave::leer().is_some())
 }
 
@@ -50,7 +50,7 @@ pub async fn pedir_codigo(
     window: Window,
     conexion: State<'_, Conexion>,
 ) -> Result<Value, String> {
-    solo_isla(&window)?;
+    solo_local(&window)?;
     let r = cliente()
         .post(format!("{BASE}/api/isla/codigo"))
         .header("x-isla-version", VERSION)
@@ -76,7 +76,7 @@ pub async fn pedir_codigo(
 /// "esperando" | "vencido" | "listo"
 #[tauri::command]
 pub async fn revisar_codigo(window: Window, conexion: State<'_, Conexion>) -> Result<String, String> {
-    solo_isla(&window)?;
+    solo_local(&window)?;
     let Some((codigo, sondeo)) = conexion.0.lock().map_err(|_| "error interno")?.clone() else {
         return Ok("vencido".into());
     };
@@ -132,19 +132,19 @@ async fn pedido(metodo: reqwest::Method, ruta: &str, cuerpo: Option<Value>) -> R
 
 #[tauri::command]
 pub async fn api_get(window: Window, ruta: String) -> Result<Value, String> {
-    solo_isla(&window)?;
+    solo_local(&window)?;
     pedido(reqwest::Method::GET, &ruta, None).await
 }
 
 #[tauri::command]
 pub async fn api_post(window: Window, ruta: String, cuerpo: Value) -> Result<Value, String> {
-    solo_isla(&window)?;
+    solo_local(&window)?;
     pedido(reqwest::Method::POST, &ruta, Some(cuerpo)).await
 }
 
 #[tauri::command]
 pub fn desconectar(window: Window) -> Result<(), String> {
-    solo_isla(&window)?;
+    solo_local(&window)?;
     clave::borrar();
     Ok(())
 }

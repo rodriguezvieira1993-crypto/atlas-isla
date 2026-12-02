@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ATLAS",
-  "version": "0.1.1",
-  "identifier": "com.d21.atlas-isla",
+  "productName": "D21 Launcher",
+  "version": "0.2.0",
+  "identifier": "com.d21.launcher",
   "build": {
     "frontendDist": "../ui"
   },
@@ -10,13 +10,13 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "label": "main",
-        "title": "ATLAS",
-        "url": "https://atlas-app.7iw1lw.easypanel.host/",
+        "label": "launcher",
+        "title": "D21 Launcher",
+        "url": "launcher.html",
         "width": 1320,
         "height": 840,
-        "minWidth": 900,
-        "minHeight": 600,
+        "minWidth": 960,
+        "minHeight": 620,
         "center": true,
         "visible": false
       },
@@ -24,8 +24,8 @@
         "label": "isla",
         "title": "Isla de ATLAS",
         "url": "index.html",
-        "width": 440,
-        "height": 72,
+        "width": 160,
+        "height": 8,
         "transparent": true,
         "decorations": false,
         "shadow": false,
@@ -44,11 +44,13 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "createUpdaterArtifacts": true,
     "publisher": "D21",
-    "shortDescription": "ATLAS para Windows",
-    "longDescription": "ATLAS en su propia ventana, la isla de tareas y pendientes, y el trabajo sin conexión.",
+    "shortDescription": "D21 Launcher · Ecosistema D21",
+    "longDescription": "El programa de escritorio de D21: ATLAS en su ventana, la isla de tareas y aprobaciones, el chat junto al reloj y los programas de diseño.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -57,7 +59,9 @@
     ],
     "windows": {
       "nsis": {
-        "languages": ["Spanish"],
+        "languages": [
+          "Spanish"
+        ],
         "installMode": "currentUser"
       }
     }

@@ -1,8 +1,8 @@
 {
   "name": "atlas-isla",
   "private": true,
-  "version": "0.1.1",
-  "description": "ATLAS para Windows: la ventana de ATLAS, la isla y el trabajo sin conexión",
+  "version": "0.2.0",
+  "description": "D21 Launcher: el ecosistema D21 en el escritorio",
   "scripts": {
     "tauri": "tauri"
   },
