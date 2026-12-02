@@ -1,0 +1,49 @@
+# Compila ATLAS para Windows en GitHub (la laptop no tiene espacio para Rust).
+# - En cada push a main: solo comprueba que compila.
+# - Con una etiqueta v* (v0.1.0…): arma el instalador firmado y deja la versión como BORRADOR.
+#   Se publica a mano, con el OK de Alejandro: al publicarla, las computadoras se actualizan solas.
+name: Instalador
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - run: npm install
+
+      - name: Comprobar que compila
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+
+      - name: Armar el instalador y dejarlo como borrador
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "ATLAS para Windows ${{ github.ref_name }}"
+          releaseBody: "Instalador de ATLAS para Windows. Descárgalo solo desde ATLAS › Parámetros › Isla de escritorio."
+          releaseDraft: true
+          prerelease: false
