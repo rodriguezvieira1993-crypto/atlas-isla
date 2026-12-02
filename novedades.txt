@@ -1,1 +1,1 @@
-La isla se actualiza al abrirla y el launcher avisa solo de cada versión nueva.
+La portada muestra solo ATLAS (con la isla y el chat incluidos) y los programas de diseño.

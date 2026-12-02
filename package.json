@@ -1,7 +1,7 @@
 {
   "name": "atlas-isla",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "D21 Launcher: ATLAS y los programas de D21 en el escritorio",
   "scripts": {
     "tauri": "tauri"

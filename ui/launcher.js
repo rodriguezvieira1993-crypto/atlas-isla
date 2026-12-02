@@ -35,27 +35,53 @@
   let programas = [];
 
   // ── Portada que rota ──
+  // Solo programas (decisión 2026-12-02): ATLAS —que trae la isla y el chat por dentro— y los de
+  // diseño. Nada de «Todo D21», la isla o el chat como destacados sueltos.
+  const DESC_LARGA = {
+    PhotoCraft: "Fotos y piezas por capas: posts, anuncios y retoque, como en Photoshop.",
+    VectorCraft: "Logos, íconos y formas en vector, como en Illustrator.",
+    LightCraft: "Revelado y color de fotos, como en Lightroom.",
+    FilmCraft: "Edición de video y reels, como en Premiere.",
+    EffectCraft: "Animación y efectos de movimiento, como en After Effects.",
+    FigCraft: "Pantallas, mockups y prototipos, como en Figma.",
+  };
   function destacados() {
     const r = persona;
-    const lista = [
-      { etq: "D21 LAUNCHER", t: "Todo D21 en un solo lugar", d: "ATLAS y los programas de diseño de la agencia, listos para abrir desde aquí.", img: "img/backing.jpg", pos: "center top", btn: "Ver mis programas", accion: "programas", sub: `${1 + programas.length} programas` },
-      { etq: "TU ESPACIO DE TRABAJO", t: "ATLAS", d: r?.cargo === "director" ? "Las cuentas, la grilla, el CRM y tu Agenda en su propia ventana. Trae la isla y el chat junto al reloj." : "Las cuentas, la grilla, el CRM y tu Agenda en su propia ventana. Trae la isla de tareas y aprobaciones.", img: "img/atlas.jpg", contener: true, btn: "Abrir ATLAS", accion: "atlas", sub: r ? `${r.tareas} tareas · ${r.aprobaciones} por aprobar` : "Tu espacio de trabajo" },
-      { etq: "INCLUIDA CON ATLAS", t: "La isla", d: "Se esconde arriba y baja brillando cuando algo te necesita: tus tareas y lo que espera tu aprobación.", img: "img/isla.jpg", btn: "Mostrar la isla", accion: "isla", sub: guardado("isla-modo", "oculta") === "oculta" ? "Se esconde arriba" : "Siempre visible" },
-    ];
-    if (r?.cargo === "director") lista.push({ etq: "INCLUIDO CON ATLAS", t: "Pregúntale a ATLAS", d: "Pregúntale lo que necesites sin dejar lo que estás haciendo. Ctrl + Shift + Espacio.", img: "img/chat.jpg", btn: "Abrir el chat", accion: "chat", sub: "Junto al reloj" });
-    return lista;
+    const atlas = {
+      etq: "TU ESPACIO DE TRABAJO", t: "ATLAS",
+      d: "Las cuentas, la grilla, el CRM y tu Agenda en su propia ventana.",
+      incluye: r?.cargo === "director" ? ["La isla", "Pregúntale a ATLAS"] : ["La isla"],
+      img: "img/atlas.jpg", contener: true, btn: "Abrir ATLAS", accion: "atlas",
+      sub: r ? `${r.tareas} tareas · ${r.aprobaciones} por aprobar` : "Tu espacio de trabajo",
+    };
+    const diseno = [...programas]
+      .sort((a, b) => Number(b.instalado) - Number(a.instalado))
+      .map((p) => ({
+        etq: "PROGRAMA DE DISEÑO", t: p.nombre, d: DESC_LARGA[p.nombre] ?? DESC[p.nombre] ?? "", id: p.nombre,
+        btn: p.instalado ? `Abrir ${p.nombre}` : "Instalar", accion: p.instalado ? "abrir:" + p.nombre : "instalar:" + p.nombre,
+        sub: p.instalado ? (p.version ? "Versión " + p.version : "Instalado") : "Sin instalar",
+      }));
+    return [atlas, ...diseno];
   }
   let actual = 0, temp = null;
   function portada(i) {
     const ds = destacados();
     actual = i % ds.length;
     const d = ds[actual];
-    $("hFondo").style.backgroundImage = `url(${d.img})`;
-    $("hImg").style.backgroundImage = `url(${d.img})`;
-    $("hImg").className = "img" + (d.contener ? " contener" : "");
+    // Con foto (ATLAS) o con el ícono del programa sobre su azul.
+    $("hFondo").style.backgroundImage = d.img ? `url(${d.img})` : AZUL[d.id];
+    $("hImg").style.backgroundImage = d.img ? `url(${d.img})` : "";
+    $("hImg").className = "img" + (d.contener ? " contener" : "") + (d.img ? "" : " glifo");
     $("hImg").style.backgroundPosition = d.pos ?? "";
-    $("hInfo").innerHTML = `<span class="etq">${d.etq}</span><h2>${esc(d.t)}</h2><p>${esc(d.d)}</p><div class="acc"><button class="btn p" data-accion="${d.accion}"><svg viewBox="0 0 24 24"><path d="M5 3l14 9-14 9z"/></svg>${esc(d.btn)}</button><span style="color:var(--t2);font-size:13px">${esc(d.sub)}</span></div>`;
-    $("lista").innerHTML = ds.map((x, k) => `<button class="dest${k === actual ? " on" : ""}" data-dest="${k}" role="tab" aria-selected="${k === actual}"><span class="mini" style="background-image:url(${x.img});background-position:${x.pos ?? "center"}"></span><span><b>${esc(x.t)}</b><small>${esc(x.sub)}</small></span><span class="prog"></span></button>`).join("");
+    $("hImg").innerHTML = d.img ? "" : `<svg viewBox="0 0 24 24">${G[d.id] ?? ""}</svg>`;
+    const incluye = d.incluye ? `<div class="incluye"><span>Incluye</span>${d.incluye.map((x) => `<i>${esc(x)}</i>`).join("")}</div>` : "";
+    $("hInfo").innerHTML = `<span class="etq">${d.etq}</span><h2>${esc(d.t)}</h2><p>${esc(d.d)}</p>${incluye}<div class="acc"><button class="btn p" data-accion="${esc(d.accion)}"><svg viewBox="0 0 24 24"><path d="M5 3l14 9-14 9z"/></svg>${esc(d.btn)}</button><span style="color:var(--t2);font-size:13px">${esc(d.sub)}</span></div>`;
+    $("lista").innerHTML = ds.map((x, k) => {
+      const mini = x.img
+        ? `<span class="mini" style="background-image:url(${x.img});background-position:${x.pos ?? "center"}"></span>`
+        : `<span class="mini glifo" style="background:${AZUL[x.id]}"><svg viewBox="0 0 24 24">${G[x.id] ?? ""}</svg></span>`;
+      return `<button class="dest${k === actual ? " on" : ""}" data-dest="${k}" role="tab" aria-selected="${k === actual}">${mini}<span><b>${esc(x.t)}</b><small>${esc(x.sub)}</small></span><span class="prog"></span></button>`;
+    }).join("");
     clearTimeout(temp);
     temp = setTimeout(() => portada(actual + 1), 7000);
   }
@@ -91,7 +117,6 @@
       if (accion === "chat") return await invoke("abrir_chat");
       if (accion === "isla") { guardar("isla-ver", Date.now()); return toast("La isla baja un momento arriba de tu pantalla"); }
       if (accion === "programas") return $("programas").scrollIntoView({ behavior: "smooth" });
-      if (accion === "pronto") return toast("El trabajo sin conexión llega en la próxima versión");
       if (accion.startsWith("abrir:")) { await invoke("abrir_programa", { nombre: accion.slice(6) }); return toast(`Abriendo ${accion.slice(6)}…`); }
       if (accion.startsWith("instalar:")) { await invoke("instalar_programa", { nombre: accion.slice(9) }); return toast("Se abrió su página oficial de descargas"); }
     } catch (e) { toast(String(e)); }
@@ -196,7 +221,7 @@
     portada(0);
     invoke("estado_version").then((v) => { $("verActual").textContent = "versión " + v.actual; mostrarVersion(v); }).catch(() => {});
     invoke("arranque", { activo: null }).then((v) => $("arranque").setAttribute("aria-checked", String(v))).catch(() => {});
-    invoke("programas").then((p) => { programas = p; aplicaciones(); }).catch(() => {});
+    invoke("programas").then((p) => { programas = p; aplicaciones(); portada(actual); }).catch(() => {});
     await cargarPersona();
   })();
 })();
