@@ -12,6 +12,10 @@ button:focus-visible,.isla:focus-visible{outline:2px solid #ff8c42;outline-offse
   background:linear-gradient(#120c1f,#120c1f) padding-box,linear-gradient(100deg,rgba(255,107,157,.75),rgba(255,140,66,.6),rgba(217,70,239,.75)) border-box;
   border:1px solid transparent;box-shadow:0 8px 22px rgba(0,0,0,.45)}
 .bu.sinred{filter:saturate(.4)}
+/* Al pasar el ratón solo se ilumina: se abre con clic y se arrastra para moverla. */
+.isla:not(.abierta) .bu{transition:box-shadow .2s,transform .2s}
+.isla:not(.abierta):hover .bu{box-shadow:0 8px 22px rgba(0,0,0,.45),0 0 18px rgba(255,107,157,.45);transform:translateY(-1px)}
+.isla:not(.abierta):active{cursor:grabbing}
 .entra{animation:entra .32s cubic-bezier(.34,1.4,.55,1) both}
 @keyframes entra{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
 .cp{height:42px;display:flex;align-items:center;gap:8px;padding:0 14px 0 7px;white-space:nowrap;font-weight:600}

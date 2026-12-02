@@ -1,6 +1,6 @@
 [package]
 name = "atlas-isla"
-version = "0.1.0"
+version = "0.1.1"
 description = "ATLAS para Windows: la ventana de ATLAS, la isla y el trabajo sin conexión"
 authors = ["D21"]
 edition = "2021"

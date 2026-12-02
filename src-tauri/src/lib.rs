@@ -52,21 +52,46 @@ fn abrir_atlas(app: AppHandle, window: Window, ruta: Option<String>) -> Result<(
     Ok(())
 }
 
-/// La isla cambia de tamaño con su contenido (reposo, aviso, panel abierto) y se queda centrada
-/// arriba del monitor principal. Fuera de ese tamaño no tapa nada.
+/// Dónde vive la isla: el punto medio de su borde de arriba, en píxeles de pantalla. Lo guarda la
+/// isla cuando la persona la arrastra (Alejandro, piloto 2026-12-01: arriba al centro tapaba las
+/// pestañas del navegador). Sin ancla, arriba al centro del monitor principal.
+#[derive(serde::Deserialize)]
+struct Ancla {
+    x: f64,
+    y: f64,
+}
+
+/// La isla cambia de tamaño con su contenido (reposo, aviso, panel abierto) sin moverse de su
+/// sitio: crece hacia los lados desde su centro y hacia abajo. Nunca se sale de la pantalla.
 #[tauri::command]
-fn ajustar_isla(window: Window, ancho: f64, alto: f64) -> Result<(), String> {
+fn ajustar_isla(window: Window, ancho: f64, alto: f64, ancla: Option<Ancla>) -> Result<(), String> {
     solo_isla(&window)?;
     let ancho = ancho.clamp(120.0, 900.0);
     let alto = alto.clamp(40.0, 760.0);
     window
         .set_size(LogicalSize::new(ancho, alto))
         .map_err(|e| e.to_string())?;
-    if let Ok(Some(m)) = window.primary_monitor() {
-        let escala = m.scale_factor();
-        let x = m.position().x + ((m.size().width as f64 - ancho * escala) / 2.0).round() as i32;
-        let y = m.position().y + (6.0 * escala).round() as i32;
-        let _ = window.set_position(PhysicalPosition::new(x, y));
+    let monitores = window.available_monitors().unwrap_or_default();
+    let dentro = |m: &&tauri::Monitor, x: f64, y: f64| {
+        let (p, t) = (m.position(), m.size());
+        x >= p.x as f64 && x < (p.x + t.width as i32) as f64 && y >= p.y as f64 && y < (p.y + t.height as i32) as f64
+    };
+    let monitor = ancla
+        .as_ref()
+        .and_then(|a| monitores.iter().find(|m| dentro(m, a.x, a.y)).cloned())
+        .or_else(|| window.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let s = m.scale_factor();
+        let (mx, my) = (m.position().x as f64, m.position().y as f64);
+        let (mw, mh) = (m.size().width as f64, m.size().height as f64);
+        let (w, h) = (ancho * s, alto * s);
+        let (cx, top) = match &ancla {
+            Some(a) => (a.x, a.y),
+            None => (mx + mw / 2.0, my + 6.0 * s),
+        };
+        let x = (cx - w / 2.0).clamp(mx, (mx + mw - w).max(mx));
+        let y = top.clamp(my, (my + mh - h).max(my));
+        let _ = window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
     }
     Ok(())
 }
@@ -82,11 +107,15 @@ fn menu_bandeja(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let hora = MenuItem::with_id(app, "silenciar_hora", "Silenciar 1 hora", true, None::<&str>)?;
     let manana = MenuItem::with_id(app, "silenciar_manana", "Silenciar hasta mañana", true, None::<&str>)?;
     let volver = MenuItem::with_id(app, "quitar_silencio", "Quitar el silencio", true, None::<&str>)?;
+    let centro = MenuItem::with_id(app, "centrar", "Volver la isla arriba al centro", true, None::<&str>)?;
     let desconectar = MenuItem::with_id(app, "desconectar", "Desconectar esta computadora", true, None::<&str>)?;
     let salir = MenuItem::with_id(app, "salir", "Salir", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    Menu::with_items(app, &[&abrir, &sep, &hora, &manana, &volver, &sep2, &desconectar, &salir])
+    Menu::with_items(
+        app,
+        &[&abrir, &sep, &hora, &manana, &volver, &centro, &sep2, &desconectar, &salir],
+    )
 }
 
 /// Busca y aplica una versión nueva sin preguntar (se instala en modo pasivo y reinicia).
@@ -150,6 +179,9 @@ pub fn run() {
                     }
                     "quitar_silencio" => {
                         let _ = app.emit_to("isla", "silenciar", "nada");
+                    }
+                    "centrar" => {
+                        let _ = app.emit_to("isla", "centrar", ());
                     }
                     "desconectar" => {
                         clave::borrar();

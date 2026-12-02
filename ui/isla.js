@@ -69,7 +69,7 @@
       const clave = `${w}x${h}`;
       if (clave === ultimoTam) return;
       ultimoTam = clave;
-      invoke("ajustar_isla", { ancho: w, alto: h }).catch(() => {});
+      invoke("ajustar_isla", { ancho: w, alto: h, ancla: guardado("ancla", null) }).catch(() => {});
     });
   }
 
@@ -377,22 +377,50 @@
     pintar();
     setTimeout(siguienteAlerta, 400);
   }
-  el.addEventListener("mouseenter", (e) => {
-    S.sobre = true;
-    const b = e.target.closest?.("[data-burbuja]");
-    if (b) S.tab = b.dataset.burbuja;
-    if (S.conectada && S.modo !== "alerta") abrir();
+  // Se abre SOLO con clic (piloto 2026-12-01: abrir al pasar el ratón tapaba las pestañas). Al
+  // pasar el ratón solo se ilumina (CSS). Arrastrarla la mueve; soltarla deja su sitio guardado.
+  let pulsado = null;
+  let arrastrada = false;
+  let moviendo = false;
+  el.addEventListener("mousedown", (e) => {
+    arrastrada = false; // cada pulsación empieza siendo un clic
+    if (e.button !== 0 || S.modo === "abierta" || S.codigo) return;
+    pulsado = { x: e.screenX, y: e.screenY, burbuja: e.target.closest("[data-burbuja]")?.dataset.burbuja };
   });
-  el.addEventListener("mouseover", (e) => {
-    if (S.modo === "abierta") return;
-    const b = e.target.closest("[data-burbuja]");
-    if (b) S.tab = b.dataset.burbuja;
+  window.addEventListener("mousemove", (e) => {
+    if (!pulsado || moviendo) return;
+    if (Math.abs(e.screenX - pulsado.x) + Math.abs(e.screenY - pulsado.y) < 5) return;
+    moviendo = true;
+    arrastrada = true;
+    // Windows se queda con el ratón mientras arrastra y a veces no avisa al soltar: se suelta ya.
+    pulsado = null;
+    T.window
+      .getCurrentWindow()
+      .startDragging()
+      .catch(() => {})
+      .finally(() => { moviendo = false; });
   });
-  document.addEventListener("mouseleave", () => {
-    S.sobre = false;
-    setTimeout(() => { if (!S.sobre) cerrarPanel(); }, 350);
+  window.addEventListener("mouseup", () => {
+    if (pulsado?.burbuja && !moviendo) S.tab = pulsado.burbuja;
+    pulsado = null;
+    moviendo = false;
   });
+  // Cuando la persona la arrastró, se guarda dónde quedó (el medio de su borde de arriba).
+  let guardarSitio = null;
+  T.window.getCurrentWindow().onMoved(() => {
+    if (!arrastrada) return;
+    clearTimeout(guardarSitio);
+    guardarSitio = setTimeout(async () => {
+      const w = T.window.getCurrentWindow();
+      const [p, t] = await Promise.all([w.outerPosition(), w.outerSize()]);
+      guardar("ancla", { x: p.x + t.width / 2, y: p.y });
+      arrastrada = false;
+    }, 400);
+  });
+  // Clic fuera de la isla (en cualquier otra ventana): se cierra.
+  window.addEventListener("blur", () => cerrarPanel());
   el.addEventListener("click", (e) => {
+    if (arrastrada) return; // fue un arrastre, no un clic
     const a = e.target.closest("[data-accion]");
     if (a?.dataset.accion === "pedir") return pedirCodigo();
     if (a?.dataset.accion === "abrir-conectar") return invoke("abrir_atlas", { ruta: S.codigo?.ruta ?? null });
@@ -419,6 +447,11 @@
     pintar();
   });
   T.event.listen("desconectada", desconectada);
+  T.event.listen("centrar", () => {
+    try { localStorage.removeItem("ancla"); } catch {}
+    ultimoTam = "";
+    ajustar();
+  });
 
   // ── Arranque ──
   (async () => {
