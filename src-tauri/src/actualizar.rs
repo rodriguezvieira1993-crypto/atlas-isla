@@ -32,37 +32,51 @@ fn ahora() -> u64 {
         .unwrap_or(0)
 }
 
-/// Al arrancar: ¿hay versión nueva? Se anota desde cuándo se conoce; pasados los días de gracia
-/// se instala sola.
-pub fn revisar_al_arrancar(app: AppHandle) {
-    tauri::async_runtime::spawn(async move {
-        let Ok(u) = app.updater() else { return };
-        let Ok(Some(update)) = u.check().await else { return };
-        let v = Version { version: update.version.clone(), notas: update.body.clone() };
-        *app.state::<Pendiente>().0.lock().unwrap() = Some(v.clone());
-        let _ = app.emit("version_nueva", v.clone());
+/// Cada cuánto se vuelve a preguntar si hay versión nueva (el launcher suele quedar abierto todo
+/// el día, así que revisar solo al arrancar no alcanzaba · pedido de Alejandro, 2026-12-02).
+const REVISAR_CADA: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
-        let Some(f) = archivo(&app) else { return };
-        let visto = std::fs::read_to_string(&f).unwrap_or_default();
-        let desde = visto
-            .split_once(' ')
-            .filter(|(ver, _)| *ver == v.version)
-            .and_then(|(_, t)| t.trim().parse::<u64>().ok());
-        match desde {
-            Some(t) if ahora().saturating_sub(t) > DIAS_DE_GRACIA * 86_400 => {
-                if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
-                    app.restart();
-                }
-            }
-            Some(_) => {}
-            None => {
-                if let Some(d) = f.parent() {
-                    let _ = std::fs::create_dir_all(d);
-                }
-                let _ = std::fs::write(&f, format!("{} {}", v.version, ahora()));
-            }
+/// Al arrancar y luego cada hora: ¿hay versión nueva? Se avisa en el launcher y se anota desde
+/// cuándo se conoce. La instalación sola (pasados los días de gracia) solo ocurre al arrancar,
+/// nunca a mitad del trabajo.
+pub fn revisar_al_arrancar(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut al_arrancar = true;
+        loop {
+            tauri::async_runtime::block_on(revisar(&app, al_arrancar));
+            al_arrancar = false;
+            std::thread::sleep(REVISAR_CADA);
         }
     });
+}
+
+async fn revisar(app: &AppHandle, al_arrancar: bool) {
+    let Ok(u) = app.updater() else { return };
+    let Ok(Some(update)) = u.check().await else { return };
+    let v = Version { version: update.version.clone(), notas: update.body.clone() };
+    *app.state::<Pendiente>().0.lock().unwrap() = Some(v.clone());
+    let _ = app.emit("version_nueva", v.clone());
+
+    let Some(f) = archivo(app) else { return };
+    let visto = std::fs::read_to_string(&f).unwrap_or_default();
+    let desde = visto
+        .split_once(' ')
+        .filter(|(ver, _)| *ver == v.version)
+        .and_then(|(_, t)| t.trim().parse::<u64>().ok());
+    match desde {
+        Some(t) if al_arrancar && ahora().saturating_sub(t) > DIAS_DE_GRACIA * 86_400 => {
+            if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
+                app.restart();
+            }
+        }
+        Some(_) => {}
+        None => {
+            if let Some(d) = f.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            let _ = std::fs::write(&f, format!("{} {}", v.version, ahora()));
+        }
+    }
 }
 
 #[tauri::command]

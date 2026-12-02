@@ -309,8 +309,10 @@
   }
 
   // ── Hablar con ATLAS ──
+  let cargando = false;
   async function cargar() {
-    if (!S.conectada) return;
+    if (!S.conectada || cargando) return;
+    cargando = true;
     try {
       const nuevo = await invoke("api_get", { ruta: "/api/isla/estado" });
       const antes = S.estado;
@@ -321,9 +323,11 @@
       invoke("activar_chat", { activo: nuevo.persona?.cargo === "director" }).catch(() => {});
       guardar("resumen-isla", { nombre: nuevo.persona?.nombre, cargo: nuevo.persona?.cargo, tareas: nuevo.tareas?.length ?? 0, aprobaciones: nuevo.aprobaciones?.total ?? 0, a: Date.now() });
     } catch (err) {
+      cargando = false;
       if (String(err) === "desconectada") return desconectada();
       S.sinRed = true;
     }
+    cargando = false;
     if (S.modo === "reposo" || S.modo === "abierta") pintar();
     programar();
   }
@@ -447,6 +451,9 @@
     S.novedad = false;
     S.modo = "abierta";
     pintar();
+    // Al abrirla se pide lo último (sin esperar la vuelta de 5 min): lo que se acaba de aprobar
+    // en ATLAS ya no debe aparecer. Medio minuto de margen para no repetir pedidos seguidos.
+    if (!S.actualizado || Date.now() - S.actualizado.getTime() > 30_000) cargar();
   }
   function cerrarPanel() {
     if (S.modo !== "abierta" || S.codigo) return;

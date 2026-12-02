@@ -1,0 +1,1 @@
+La isla se actualiza al abrirla y el launcher avisa solo de cada versión nueva.
