@@ -1,7 +1,7 @@
 [package]
 name = "atlas-isla"
-version = "0.2.1"
-description = "D21 Launcher: el ecosistema D21 en el escritorio (ATLAS, la isla, el chat y los programas de diseño)"
+version = "0.2.2"
+description = "D21 Launcher: ATLAS (con la isla y el chat) y los programas de diseño en el escritorio"
 authors = ["D21"]
 edition = "2021"
 

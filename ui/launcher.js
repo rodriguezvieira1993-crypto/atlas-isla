@@ -1,4 +1,4 @@
-// D21 LAUNCHER (0.2.0): el inicio del ecosistema D21. Todo pedido a ATLAS pasa por la parte
+// D21 LAUNCHER (0.2.0): el inicio de D21. Todo pedido a ATLAS pasa por la parte
 // nativa; aquí se dibuja y se guardan las preferencias de esta computadora (las comparte con la isla).
 (() => {
   const T = window.__TAURI__;
@@ -38,11 +38,11 @@
   function destacados() {
     const r = persona;
     const lista = [
-      { etq: "D21 LAUNCHER", t: "Ecosistema D21", d: "Todos los programas de la agencia en un solo lugar: ATLAS, la isla y las herramientas de diseño.", img: "img/backing.jpg", pos: "center top", btn: "Ver mis programas", accion: "programas", sub: "Ecosistema D21" },
-      { etq: "TU ESPACIO DE TRABAJO", t: "ATLAS", d: "Las cuentas, la grilla, el CRM y tu Agenda, en su propia ventana. El que sostiene el método.", img: "img/atlas.jpg", contener: true, btn: "Abrir ATLAS", accion: "atlas", sub: r ? `${r.tareas} tareas · ${r.aprobaciones} por aprobar` : "Tu espacio de trabajo" },
-      { etq: "SIEMPRE A MANO", t: "La isla", d: "Se esconde arriba y baja brillando cuando algo te necesita: tus tareas y lo que espera tu aprobación.", img: "img/isla.jpg", btn: "Mostrar la isla", accion: "isla", sub: guardado("isla-modo", "oculta") === "oculta" ? "Se esconde arriba" : "Siempre visible" },
+      { etq: "D21 LAUNCHER", t: "Todo D21 en un solo lugar", d: "ATLAS y los programas de diseño de la agencia, listos para abrir desde aquí.", img: "img/backing.jpg", pos: "center top", btn: "Ver mis programas", accion: "programas", sub: `${1 + programas.length} programas` },
+      { etq: "TU ESPACIO DE TRABAJO", t: "ATLAS", d: r?.cargo === "director" ? "Las cuentas, la grilla, el CRM y tu Agenda en su propia ventana. Trae la isla y el chat junto al reloj." : "Las cuentas, la grilla, el CRM y tu Agenda en su propia ventana. Trae la isla de tareas y aprobaciones.", img: "img/atlas.jpg", contener: true, btn: "Abrir ATLAS", accion: "atlas", sub: r ? `${r.tareas} tareas · ${r.aprobaciones} por aprobar` : "Tu espacio de trabajo" },
+      { etq: "INCLUIDA CON ATLAS", t: "La isla", d: "Se esconde arriba y baja brillando cuando algo te necesita: tus tareas y lo que espera tu aprobación.", img: "img/isla.jpg", btn: "Mostrar la isla", accion: "isla", sub: guardado("isla-modo", "oculta") === "oculta" ? "Se esconde arriba" : "Siempre visible" },
     ];
-    if (r?.cargo === "director") lista.push({ etq: "JUNTO AL RELOJ", t: "Pregúntale a ATLAS", d: "Pregúntale lo que necesites sin dejar lo que estás haciendo. Ctrl + Shift + Espacio.", img: "img/chat.jpg", btn: "Abrir el chat", accion: "chat", sub: "Solo consulta" });
+    if (r?.cargo === "director") lista.push({ etq: "INCLUIDO CON ATLAS", t: "Pregúntale a ATLAS", d: "Pregúntale lo que necesites sin dejar lo que estás haciendo. Ctrl + Shift + Espacio.", img: "img/chat.jpg", btn: "Abrir el chat", accion: "chat", sub: "Junto al reloj" });
     return lista;
   }
   let actual = 0, temp = null;
@@ -55,7 +55,7 @@
     $("hImg").className = "img" + (d.contener ? " contener" : "");
     $("hImg").style.backgroundPosition = d.pos ?? "";
     $("hInfo").innerHTML = `<span class="etq">${d.etq}</span><h2>${esc(d.t)}</h2><p>${esc(d.d)}</p><div class="acc"><button class="btn p" data-accion="${d.accion}"><svg viewBox="0 0 24 24"><path d="M5 3l14 9-14 9z"/></svg>${esc(d.btn)}</button><span style="color:var(--t2);font-size:13px">${esc(d.sub)}</span></div>`;
-    $("lista").innerHTML = ds.map((x, k) => `<button class="dest${k === actual ? " on" : ""}" data-dest="${k}" role="tab" aria-selected="${k === actual}"><span class="mini" style="background-image:url(${x.img})"></span><span><b>${esc(x.t)}</b><small>${esc(x.sub)}</small></span><span class="prog"></span></button>`).join("");
+    $("lista").innerHTML = ds.map((x, k) => `<button class="dest${k === actual ? " on" : ""}" data-dest="${k}" role="tab" aria-selected="${k === actual}"><span class="mini" style="background-image:url(${x.img});background-position:${x.pos ?? "center"}"></span><span><b>${esc(x.t)}</b><small>${esc(x.sub)}</small></span><span class="prog"></span></button>`).join("");
     clearTimeout(temp);
     temp = setTimeout(() => portada(actual + 1), 7000);
   }
@@ -65,17 +65,24 @@
 
   // ── Tus aplicaciones ──
   function aplicaciones() {
+    // La isla y el chat no son programas aparte: vienen con ATLAS (decisión 2026-12-02).
     const propias = [
-      { id: "atlas", n: "ATLAS", s: "Tu espacio de trabajo", accion: "atlas" },
-      { id: "isla", n: "La isla", s: "Tareas y aprobaciones", accion: "isla", est: guardado("isla-pausada", false) ? "Pausada" : "Activa" },
+      { id: "atlas", n: "ATLAS", s: persona?.cargo === "director" ? "Con la isla y el chat" : "Con la isla de tareas", accion: "atlas" },
     ];
-    if (persona?.cargo === "director") propias.push({ id: "chat", n: "Pregúntale a ATLAS", s: "Junto al reloj", accion: "chat" });
-    propias.push({ id: "sin", n: "Sin conexión", s: "Llega en la próxima versión", accion: "pronto", est: "Próximamente", apagada: true });
     const laura = programas.map((p) => ({ id: p.nombre, n: p.nombre, s: DESC[p.nombre], accion: p.instalado ? "abrir:" + p.nombre : "instalar:" + p.nombre, est: p.instalado ? (p.version ? "v" + p.version : "Instalado") : "Instalar", apagada: !p.instalado }));
     const todas = [...propias, ...laura];
     $("cuenta").textContent = `${todas.length} programas`;
     $("apps").innerHTML = todas.map((a) => `<button class="tile${a.apagada ? " apagada" : ""}" style="background:${AZUL[a.id]}" data-accion="${esc(a.accion)}">${a.est ? `<span class="est">${esc(a.est)}</span>` : ""}<span class="gl"><svg viewBox="0 0 24 24">${G[a.id]}</svg></span><b>${esc(a.n)}<small>${esc(a.s)}</small></b></button>`).join("");
+    bordes();
   }
+  // Desvanecer el borde de la fila solo si quedan tarjetas escondidas hacia ese lado.
+  function bordes() {
+    const c = $("apps");
+    c.classList.toggle("izq", c.scrollLeft > 4);
+    c.classList.toggle("der", c.scrollLeft + c.clientWidth < c.scrollWidth - 4);
+  }
+  $("apps").addEventListener("scroll", bordes, { passive: true });
+  addEventListener("resize", bordes);
 
   // ── Acciones ──
   async function hacer(accion) {

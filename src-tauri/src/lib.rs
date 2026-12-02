@@ -1,7 +1,7 @@
 //! D21 LAUNCHER (antes «ATLAS para Windows»; plan en `docs/plan-isla-escritorio.md` de ATLAS).
 //!
 //! Un solo programa con:
-//! - `launcher`: el inicio (Ecosistema D21): ATLAS, la isla, el chat y los programas de diseño;
+//! - `launcher`: el inicio: ATLAS (con la isla y el chat) y los programas de diseño;
 //! - `atlas`: ATLAS de siempre (la web), en su propia ventana;
 //! - `isla`: la isla D, que se esconde arriba y baja brillando cuando algo te necesita;
 //! - `chat`: «Pregúntale a ATLAS», panel junto al reloj (solo el Director);

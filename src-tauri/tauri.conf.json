@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "D21 Launcher",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "identifier": "com.d21.launcher",
   "build": {
     "frontendDist": "../ui"
@@ -49,8 +49,8 @@
     ],
     "createUpdaterArtifacts": true,
     "publisher": "D21",
-    "shortDescription": "D21 Launcher · Ecosistema D21",
-    "longDescription": "El programa de escritorio de D21: ATLAS en su ventana, la isla de tareas y aprobaciones, el chat junto al reloj y los programas de diseño.",
+    "shortDescription": "D21 Launcher",
+    "longDescription": "El programa de escritorio de D21: ATLAS en su ventana (con la isla de tareas y aprobaciones y el chat junto al reloj) y los programas de diseño.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
