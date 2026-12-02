@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>D21 Launcher</title>
+<link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+<div class="app">
+  <aside class="menu" aria-label="Menú">
+    <div class="marca">
+      <svg viewBox="0 0 1818 846" aria-label="D21"><path id="logo-d21"/></svg>
+      <span><b>Launcher</b><small>Ecosistema D21</small></span>
+    </div>
+    <button class="it on" data-ir="inicio"><svg viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Inicio</span></button>
+    <button class="it" data-ir="programas"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Mis programas</span></button>
+    <button class="it" data-ir="ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span>Ajustes</span></button>
+    <div class="abajo">
+      <div class="upd" id="upd" hidden>
+        <b>Versión nueva: <span class="mono" id="updVersion"></span></b>
+        <small id="updNotas">Ya está lista para instalar.</small>
+        <button class="btn g ancho" id="actualizar">Actualizar ahora</button>
+        <div class="barrita" id="barrita" hidden><i></i></div>
+      </div>
+      <div class="yo" id="yo">
+        <span class="av" id="av">··</span>
+        <div><span id="yoNombre">Sin conectar</span><small id="yoCargo">Conecta esta computadora</small></div>
+      </div>
+      <span class="ver mono" id="verActual"></span>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="cont">
+      <section class="portada" id="inicio" aria-label="Destacados">
+        <div class="hero" id="hero">
+          <div class="fondo" id="hFondo"></div><div class="img" id="hImg"></div>
+          <div class="info" id="hInfo"></div>
+        </div>
+        <div class="lista" id="lista" role="tablist"></div>
+      </section>
+
+      <section class="fila" id="programas">
+        <h3>Tus aplicaciones<span id="cuenta"></span><span class="fl"><button data-mover="-1" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><button data-mover="1" aria-label="Siguiente"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button></span></h3>
+        <div class="carril" id="apps"></div>
+      </section>
+
+      <section class="ajustes" id="ajustes">
+        <h3>Ajustes</h3>
+        <div class="grid">
+          <article class="caja">
+            <h4>La isla</h4>
+            <p>Cómo se comporta en tu pantalla. Solo cambia en esta computadora.</p>
+            <div class="seg" role="group" aria-label="Cómo se comporta la isla">
+              <button data-modo="oculta">Se esconde arriba</button>
+              <button data-modo="visible">Siempre visible</button>
+            </div>
+            <div class="fila-btn">
+              <button class="btn s" id="verIsla">Mostrarla un momento</button>
+              <button class="btn s" id="centrar">Volver arriba al centro</button>
+              <button class="btn s" id="pausar">Pausar la isla</button>
+            </div>
+          </article>
+          <article class="caja">
+            <h4>Esta computadora</h4>
+            <label class="sw-fila"><span>Arrancar con Windows<small>Al encender, solo aparece la isla.</small></span><button class="sw" id="arranque" role="switch" aria-checked="false" aria-label="Arrancar con Windows"></button></label>
+            <div class="fila-btn">
+              <button class="btn s" id="conectar">Conectar con ATLAS</button>
+              <button class="btn rojo" id="desconectar" hidden>Desconectar esta computadora</button>
+            </div>
+            <p class="codigo" id="codigo" hidden></p>
+          </article>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="launcher.js"></script>
+</body>
+</html>

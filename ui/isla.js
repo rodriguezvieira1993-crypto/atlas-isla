@@ -1,20 +1,23 @@
-// LA ISLA DE ATLAS (paso 3 del plan). Todo pedido a ATLAS pasa por la parte nativa (Rust): aquí
+// LA ISLA DE ATLAS (D21 Launcher 0.2.0). Todo pedido a ATLAS pasa por la parte nativa (Rust): aquí
 // solo se dibuja. La configuración (qué burbujas, qué avisos, horario, cada cuánto) la manda
-// ATLAS en cada respuesta, según lo que el Director dejó en Parámetros › Isla de escritorio.
+// ATLAS en cada respuesta, según Parámetros › Isla de escritorio. Lo de cada persona (escondida o
+// siempre visible, dónde vive) se guarda en esta computadora y lo comparte con el launcher.
 (() => {
   const T = window.__TAURI__;
   const invoke = T.core.invoke;
+  const ventana = T.window.getCurrentWindow();
   const el = document.getElementById("isla");
   const toastEl = document.getElementById("toast");
 
   const ICO = {
     tarea: '<svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>',
     agenda: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
-    cliente: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    aprob: '<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>',
     contenido: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>',
-    aviso: '<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
-    ok: '<svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>',
     atlas: '<svg viewBox="0 0 24 24"><path d="M12 3l8 18H4z"/></svg>',
+    x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    ir: '<svg viewBox="0 0 24 24"><path d="M7 17L17 7M8 7h9v9"/></svg>',
+    chat: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
   };
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const guardado = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -23,20 +26,23 @@
   // ── Estado ──
   const S = {
     conectada: false,
-    estado: null, // lo último que dijo ATLAS
+    estado: null,
     sinRed: false,
     actualizado: null,
-    modo: "compacta", // compacta | alerta | abierta | conectar
+    modo: "oculta", // oculta | reposo | alerta | abierta
     tab: "tareas",
-    sobre: false,
-    codigo: null, // { codigo, ruta, venceAt } mientras se conecta
+    codigo: null,
     alertas: [],
     alertaActual: null,
+    novedad: false, // algo nuevo sin mirar: se queda abajo brillando
+    recientes: new Set(), // ids de aprobaciones nuevas (se resaltan en el panel)
     cerrando: new Set(),
   };
+  const preferencia = () => guardado("isla-modo", "oculta"); // oculta | visible
   let silencioHasta = guardado("silencioHasta", 0);
   let avisados = guardado("avisados", {});
   let temporizador = null;
+  let esconderEn = null;
 
   // ── Tiempo ──
   const hoyDia = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -48,41 +54,43 @@
   };
   const dur = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
   const DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
-  const fechaCorta = (f) => { if (!f) return ""; const [a, m, d] = f.split("-").map(Number); const x = new Date(a, m - 1, d); return `${DIAS[x.getDay()]} ${d}`; };
+  const fechaCorta = (f) => { if (!f) return ""; const [a, m, d] = f.split("-").map(Number); return `${DIAS[new Date(a, m - 1, d).getDay()]} ${d}`; };
   function dentroDeHorario() {
     const h = S.estado?.config?.horario;
     if (!h) return true;
     const ahora = new Date();
-    const idx = (ahora.getDay() + 6) % 7; // lunes = 0
     const hhmm = `${String(ahora.getHours()).padStart(2, "0")}:${String(ahora.getMinutes()).padStart(2, "0")}`;
-    return !!h.dias?.[idx] && hhmm >= h.desde && hhmm < h.hasta;
+    return !!h.dias?.[(ahora.getDay() + 6) % 7] && hhmm >= h.desde && hhmm < h.hasta;
   }
   const silenciada = () => Date.now() < silencioHasta;
   const puedeAvisar = () => dentroDeHorario() && !silenciada();
 
-  // ── Tamaño de la ventana: la isla + el margen de la sombra ──
+  // ── Tamaño y sitio de la ventana ──
   let ultimoTam = "";
   function ajustar() {
     requestAnimationFrame(() => {
-      const r = el.getBoundingClientRect();
-      const w = Math.ceil(r.width + 32), h = Math.ceil(r.height + 26);
-      const clave = `${w}x${h}`;
+      const arriba = preferencia() === "oculta";
+      let w, h;
+      if (S.modo === "oculta" && S.conectada) { w = 160; h = 10; }
+      else { const r = el.getBoundingClientRect(); w = Math.ceil(r.width + 32); h = Math.ceil(r.height + 26); }
+      const clave = `${w}x${h}x${arriba}`;
       if (clave === ultimoTam) return;
       ultimoTam = clave;
-      invoke("ajustar_isla", { ancho: w, alto: h, ancla: guardado("ancla", null) }).catch(() => {});
+      invoke("ajustar_isla", { ancho: w, alto: h, ancla: guardado("ancla", null), arriba }).catch(() => {});
     });
   }
 
   // ── Qué dice cada burbuja en reposo ──
   const tareas = () => S.estado?.tareas ?? [];
-  const pend = () => S.estado?.pendientes;
+  const aprob = () => S.estado?.aprobaciones;
   function textoTareas(muestra) {
     const t = tareas();
     if (!t.length) return `<span class="ico k-tarea">${ICO.tarea}</span>0<small>tareas</small>`;
     const p = t[0];
     const atras = t.filter((x) => x.grupo === "atrasada" || x.grupo === "mes_anterior").length;
     if (muestra === "proxima") {
-      return `<span class="ico k-${p.tipo === "agenda" ? "agenda" : "tarea"}">${ICO[p.tipo === "agenda" ? "agenda" : "tarea"]}</span><span class="tt">${esc(p.titulo)}</span>${p.hora ? `<span class="m">${esc(p.hora)}</span>` : ""}`;
+      const k = p.tipo === "agenda" ? "agenda" : "tarea";
+      return `<span class="ico k-${k}">${ICO[k]}</span><span class="tt">${esc(p.titulo)}</span>${p.hora ? `<span class="m">${esc(p.hora)}</span>` : ""}`;
     }
     let extra = "";
     if (muestra === "numero_falta") {
@@ -91,19 +99,21 @@
     }
     return `<span class="ico k-tarea">${ICO.tarea}</span>${t.length}<small>tarea${t.length === 1 ? "" : "s"}</small>${extra}`;
   }
-  function textoPendientes(muestra) {
-    const p = pend();
-    const n = p?.total ?? 0;
-    const cli = muestra === "numero_cliente" && p?.cliente ? `<small>· ${p.cliente} del cliente</small>` : "";
-    return `<span class="ico k-cliente">${ICO.cliente}</span>${n}<small>pendiente${n === 1 ? "" : "s"}</small>${cli}`;
+  function textoAprob() {
+    const n = aprob()?.total ?? 0;
+    const nuevo = S.novedad && S.recientes.size ? `<span class="nuevo">${S.recientes.size} nueva${S.recientes.size === 1 ? "" : "s"}</span>` : "";
+    return `<span class="ico k-aprob">${ICO.aprob}</span>${n}<small>aprobaci${n === 1 ? "ón" : "ones"}</small>${nuevo}`;
   }
 
   // ── Dibujo ──
   function pintar() {
     el.classList.toggle("abierta", S.modo === "abierta");
+    el.classList.toggle("brilla", S.novedad && S.modo === "reposo");
     let html = "";
     if (!S.conectada) {
       html = S.modo === "abierta" || S.codigo ? panelConectar() : `<div class="bu entra"><div class="cp"><span class="ico k-atlas">${ICO.atlas}</span>Conectar ATLAS</div></div>`;
+    } else if (S.modo === "oculta") {
+      html = "";
     } else if (S.modo === "alerta" && S.alertaActual) {
       const a = S.alertaActual;
       html = `<div class="bu entra"><div class="al"><span class="p"></span><span style="flex:1;min-width:0"><small>${esc(a.titulo)}</small><b>${esc(a.texto)}</b></span>${a.hora ? `<span class="m">${esc(a.hora)}</span>` : ""}</div></div>`;
@@ -113,6 +123,13 @@
       html = reposo();
     }
     el.innerHTML = html;
+    document.getElementById("linea")?.remove();
+    if (S.conectada && S.modo === "oculta") {
+      const l = document.createElement("div");
+      l.id = "linea";
+      l.className = "linea" + (S.novedad ? " brilla" : "");
+      document.body.appendChild(l);
+    }
     ajustar();
   }
 
@@ -123,10 +140,13 @@
     if (!e.persona?.cargo) return `<div class="bu"><div class="cp"><span class="ico k-atlas">${ICO.atlas}</span><small>Pídele al Director que ponga tu cargo en ATLAS</small></div></div>`;
     const bs = e.config?.burbujas ?? [];
     if (!bs.length) return `<div class="bu"><div class="cp"><span class="ico k-atlas">${ICO.atlas}</span><small>Sin burbujas</small></div></div>`;
+    const descartar = S.novedad ? `<button class="x" data-descartar aria-label="Descartar">${ICO.x}</button>` : "";
     return bs
       .map((b, i) => {
-        const dentro = b.id === "tareas" ? textoTareas(b.muestra) : b.id === "pendientes" ? textoPendientes(b.muestra) : "";
-        return dentro ? `<div class="bu${S.sinRed ? " sinred" : ""}" data-burbuja="${esc(b.id)}"><div class="cp">${dentro}${i === 0 ? red : ""}</div></div>` : "";
+        const dentro = b.id === "tareas" ? textoTareas(b.muestra) : b.id === "aprobaciones" ? textoAprob() : "";
+        if (!dentro) return "";
+        const fin = i === bs.length - 1 ? descartar : "";
+        return `<div class="bu entra${S.sinRed ? " sinred" : ""}" data-burbuja="${esc(b.id)}"><div class="cp">${dentro}${i === 0 ? red : ""}${fin}</div></div>`;
       })
       .join("");
   }
@@ -148,17 +168,18 @@
     const t = tareas();
     const sig = t[0];
     const c = cuentaDe(sig);
+    const k = sig?.tipo === "agenda" ? "agenda" : "tarea";
     const foco = sig
       ? `<span class="et">${sig.grupo === "atrasada" || sig.grupo === "mes_anterior" ? "Lo más urgente" : "Ahora te toca"}</span>
          <h3>${esc(sig.titulo)}</h3>
-         <span class="chip"><span class="ico k-${sig.tipo === "agenda" ? "agenda" : "tarea"}" style="width:18px;height:18px">${ICO[sig.tipo === "agenda" ? "agenda" : "tarea"].replace("<svg", '<svg style="width:10px;height:10px"')}</span><span>${esc(sig.cliente)}</span></span>
+         <span class="chip"><span class="ico k-${k}" style="width:18px;height:18px">${ICO[k].replace("<svg", '<svg style="width:10px;height:10px"')}</span><span>${esc(sig.cliente)}</span></span>
          <div class="cuenta"><span class="grande">${esc(c.grande)}</span><small>${esc(c.texto)}</small></div>
          <div class="acc">${cerrable(sig) ? `<button class="btn p" data-cerrar="${esc(sig.id)}" ${S.cerrando.has(sig.id) ? "disabled" : ""}>Marcar hecha</button>` : ""}<button class="btn s" data-abrir="${esc(sig.ruta)}">Abrir en ATLAS</button></div>`
       : `<span class="et">Al día</span><h3>No tienes tareas abiertas.</h3>`;
     const tabs = ids
       .map((id) => {
-        const n = id === "tareas" ? t.length : pend()?.total ?? 0;
-        return `<button role="tab" data-tab="${esc(id)}" aria-selected="${S.tab === id}">${id === "tareas" ? "Tareas" : "Pendientes"} <em>${n}</em></button>`;
+        const n = id === "tareas" ? t.length : aprob()?.total ?? 0;
+        return `<button role="tab" data-tab="${esc(id)}" aria-selected="${S.tab === id}">${id === "tareas" ? "Tareas" : "Aprobaciones"} <em>${n}</em></button>`;
       })
       .join("");
     let lista = "";
@@ -172,40 +193,55 @@
           }).join("")
         : '<div class="vacio">Nada pendiente por ahora.</div>';
     } else {
-      const items = pend()?.items ?? [];
+      const items = aprob()?.items ?? [];
       lista = items.length
-        ? items.map((p) => `<div class="li"><span class="ico k-${esc(p.tipo)}">${ICO[p.tipo] ?? ICO.aviso}</span><div class="tx" data-abrir="${esc(p.ruta)}"><div class="tt2">${esc(p.titulo)}</div><div class="sub">${esc(p.cliente)}</div></div></div>`).join("")
-        : '<div class="vacio">Sin pendientes.</div>';
+        ? items.map((a) => `<div class="li${S.recientes.has(a.id) ? " recien" : ""}"><span class="ico k-aprob">${ICO.aprob}</span><div class="tx" data-abrir="${esc(a.ruta)}"><div class="tt2">${esc(a.titulo)}</div><div class="sub">${esc(a.cliente)}${a.detalle ? " · " + esc(a.detalle) : ""}</div></div><span class="ir">${ICO.ir}</span></div>`).join("")
+        : '<div class="vacio">Nada espera tu aprobación.</div>';
     }
-    const pie = S.sinRed
-      ? '<span class="red">Sin conexión · muestra lo último que se sabía</span>'
+    const estadoPie = S.sinRed
+      ? '<span class="red">Sin conexión · lo último que se sabía</span>'
       : S.actualizado
         ? `Actualizado a las ${S.actualizado.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}`
         : "";
     const sil = silenciada() ? ` · silenciada hasta las ${new Date(silencioHasta).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}` : "";
-    return `<div class="bu entra panel"><div class="foco">${foco}</div><div class="lado"><div class="tabs" role="tablist">${tabs}</div><div class="lista">${lista}</div><div class="pie">${pie}${sil}</div></div></div>`;
+    const chat = e.persona?.cargo === "director" ? `<button class="btn s" data-chat title="Ctrl + Shift + Espacio">${ICO.chat}Pregúntale a ATLAS</button>` : "";
+    return `<div class="bu entra panel"><div class="foco">${foco}</div><div class="lado"><div class="tabs" role="tablist">${tabs}</div><div class="lista">${lista}</div><div class="pie">${estadoPie}${sil}${chat}</div></div></div>`;
   }
 
   function panelConectar() {
     if (!S.codigo) {
-      return `<div class="bu entra con"><h3>Conectar con ATLAS</h3><p>La isla te muestra tus tareas y pendientes. Para eso, conecta esta computadora a tu usuario de ATLAS.</p><div class="acc"><button class="btn p" data-accion="pedir">Conectar</button></div></div>`;
+      return `<div class="bu entra con"><h3>Conectar con ATLAS</h3><p>La isla te muestra tus tareas y lo que espera tu aprobación. Para eso, conecta esta computadora a tu usuario de ATLAS.</p><div class="acc"><button class="btn p" data-accion="pedir">Conectar</button></div></div>`;
     }
     return `<div class="bu entra con"><h3>Tu código</h3><p>Se abrió ATLAS. Inicia sesión, escribe este código si te lo pide y pulsa <b>Aprobar</b>.</p><div class="codigo">${esc(S.codigo.codigo)}</div><div class="acc"><button class="btn s" data-accion="abrir-conectar">Abrir ATLAS otra vez</button><button class="btn s" data-accion="pedir">Pedir otro código</button></div></div>`;
   }
 
-  // ── Mostrar un aviso (se estira unos segundos y vuelve) ──
-  function encolar(a) {
-    S.alertas.push(a);
-    siguienteAlerta();
+  // ── Mostrar y esconder ──
+  const escondida = () => preferencia() === "oculta";
+  function bajar() {
+    clearTimeout(esconderEn);
+    if (S.modo === "oculta") { S.modo = "reposo"; pintar(); }
   }
+  function subir(espera = 1100) {
+    clearTimeout(esconderEn);
+    if (!escondida() || !S.conectada) return;
+    esconderEn = setTimeout(() => {
+      if (S.novedad || S.modo === "abierta" || S.modo === "alerta" || arrastre) return;
+      S.modo = "oculta";
+      pintar();
+    }, espera);
+  }
+
+  // ── Avisos (se estira unos segundos y queda brillando hasta que la tocas) ──
+  function encolar(a) { S.alertas.push(a); siguienteAlerta(); }
   function siguienteAlerta() {
-    if (S.modo !== "compacta" || S.sobre || !S.alertas.length) return;
+    if (S.modo === "abierta" || S.modo === "alerta" || !S.alertas.length) return;
     S.alertaActual = S.alertas.shift();
+    S.novedad = true;
     S.modo = "alerta";
     pintar();
     setTimeout(() => {
       if (S.modo === "alerta") {
-        S.modo = "compacta";
+        S.modo = "reposo";
         S.alertaActual = null;
         pintar();
         setTimeout(siguienteAlerta, 600);
@@ -217,8 +253,6 @@
     toastEl.classList.add("ver");
     setTimeout(() => toastEl.classList.remove("ver"), 3500);
   }
-
-  // ── Qué cambió desde la última vez → avisos ──
   function marcarAvisado(k) {
     const dia = hoyDia();
     if (avisados.dia !== dia) avisados = { dia, k: [] };
@@ -229,19 +263,21 @@
 
   function compararYAvisar(antes, ahora) {
     const av = ahora.config?.avisos ?? {};
-    if (!puedeAvisar()) return;
-    const tAntes = new Map((antes?.tareas ?? []).map((t) => [t.id, t]));
+    if (!antes || !puedeAvisar()) return;
+    const tAntes = new Map((antes.tareas ?? []).map((t) => [t.id, t]));
     for (const t of ahora.tareas ?? []) {
       const previa = tAntes.get(t.id);
-      if (antes && !previa && av.tareaNueva) encolar({ titulo: `Nueva tarea · ${t.cliente}`, texto: t.titulo, hora: t.hora });
+      if (!previa && av.tareaNueva) encolar({ titulo: `Nueva tarea · ${t.cliente}`, texto: t.titulo, hora: t.hora });
       if (av.vencida && previa && previa.grupo !== "atrasada" && t.grupo === "atrasada" && !yaAvisado(`v:${t.id}`)) {
         marcarAvisado(`v:${t.id}`);
         encolar({ titulo: `Se venció · ${t.cliente}`, texto: t.titulo });
       }
     }
-    if (antes && av.pendienteCliente && (ahora.pendientes?.cliente ?? 0) > (antes.pendientes?.cliente ?? 0)) {
-      const p = (ahora.pendientes?.items ?? []).find((x) => x.tipo === "cliente");
-      encolar({ titulo: "Nuevo pendiente del cliente", texto: p ? `${p.cliente} · ${p.titulo}` : "Revisa tus pendientes" });
+    const aAntes = new Set((antes.aprobaciones?.items ?? []).map((a) => a.id));
+    for (const a of ahora.aprobaciones?.items ?? []) {
+      if (aAntes.has(a.id)) continue;
+      S.recientes.add(a.id);
+      if (av.aprobacionNueva) encolar({ titulo: `Espera tu aprobación · ${a.cliente}`, texto: a.titulo });
     }
   }
 
@@ -266,10 +302,10 @@
       const hhmm = `${String(ahora.getHours()).padStart(2, "0")}:${String(ahora.getMinutes()).padStart(2, "0")}`;
       if (hhmm >= h.hasta && !yaAvisado("resumen")) {
         marcarAvisado("resumen");
-        encolar({ titulo: "Resumen del día", texto: `${(e.tareas ?? []).length} tareas y ${e.pendientes?.total ?? 0} pendientes siguen abiertos` });
+        encolar({ titulo: "Resumen del día", texto: `${(e.tareas ?? []).length} tareas y ${e.aprobaciones?.total ?? 0} aprobaciones siguen abiertas` });
       }
     }
-    if (S.modo !== "alerta") pintar();
+    if (S.modo === "reposo" || S.modo === "abierta") pintar();
   }
 
   // ── Hablar con ATLAS ──
@@ -282,25 +318,27 @@
       S.sinRed = false;
       S.actualizado = new Date();
       compararYAvisar(antes, nuevo);
+      invoke("activar_chat", { activo: nuevo.persona?.cargo === "director" }).catch(() => {});
+      guardar("resumen-isla", { nombre: nuevo.persona?.nombre, cargo: nuevo.persona?.cargo, tareas: nuevo.tareas?.length ?? 0, aprobaciones: nuevo.aprobaciones?.total ?? 0, a: Date.now() });
     } catch (err) {
       if (String(err) === "desconectada") return desconectada();
       S.sinRed = true;
     }
-    if (S.modo !== "alerta") pintar();
+    if (S.modo === "reposo" || S.modo === "abierta") pintar();
     programar();
   }
   function programar() {
     clearTimeout(temporizador);
     const min = S.estado?.config?.revisarCadaMin ?? 5;
-    // Sin red se reintenta antes: en cuanto vuelva, se ve.
     temporizador = setTimeout(cargar, (S.sinRed ? 1 : min) * 60_000);
   }
   function desconectada() {
     S.conectada = false;
     S.estado = null;
     S.codigo = null;
-    S.modo = "compacta";
+    S.modo = "reposo";
     clearTimeout(temporizador);
+    invoke("activar_chat", { activo: false }).catch(() => {});
     pintar();
   }
 
@@ -350,77 +388,80 @@
       if (r === "esperando") return;
       clearInterval(sondeo);
       if (r === "listo") {
-        S.conectada = true;
-        S.codigo = null;
-        S.modo = "compacta";
-        pintar();
-        cargar();
+        conectada();
       } else {
         S.codigo = null;
         pintar();
         aviso("El código venció. Pide otro.");
       }
-    } catch {
-      // Sin red: se sigue intentando.
-    }
+    } catch { /* sin red: se sigue intentando */ }
+  }
+  function conectada() {
+    S.conectada = true;
+    S.codigo = null;
+    S.modo = escondida() ? "oculta" : "reposo";
+    guardar("d21-conexion", Date.now()); // el launcher se entera
+    pintar();
+    cargar();
   }
 
+  // ── Arrastre propio (sin el panel de «acomodar ventanas» de Windows) ──
+  let arrastre = null;
+  el.addEventListener("pointerdown", async (e) => {
+    if (e.button !== 0 || S.modo === "abierta" || S.codigo || e.target.closest("button")) return;
+    const p = await ventana.outerPosition();
+    arrastre = { sx: e.screenX, sy: e.screenY, wx: p.x, wy: p.y, movida: false, burbuja: e.target.closest("[data-burbuja]")?.dataset.burbuja };
+    try { el.setPointerCapture(e.pointerId); } catch {}
+  });
+  let pendienteMover = null;
+  el.addEventListener("pointermove", (e) => {
+    if (!arrastre) return;
+    const dpr = window.devicePixelRatio || 1;
+    const dx = (e.screenX - arrastre.sx) * dpr, dy = (e.screenY - arrastre.sy) * dpr;
+    if (!arrastre.movida && Math.abs(dx) + Math.abs(dy) < 5) return;
+    arrastre.movida = true;
+    el.classList.add("arrastrando");
+    // Escondida vive pegada arriba: solo se mueve de lado.
+    pendienteMover = { x: Math.round(arrastre.wx + dx), y: Math.round(escondida() ? arrastre.wy : arrastre.wy + dy) };
+    requestAnimationFrame(() => { if (pendienteMover) { invoke("mover_isla", pendienteMover).catch(() => {}); pendienteMover = null; } });
+  });
+  el.addEventListener("pointerup", async (e) => {
+    const a = arrastre;
+    arrastre = null;
+    el.classList.remove("arrastrando");
+    try { el.releasePointerCapture(e.pointerId); } catch {}
+    if (!a) return;
+    if (a.movida) {
+      const [p, t] = await Promise.all([ventana.outerPosition(), ventana.outerSize()]);
+      guardar("ancla", { x: p.x + t.width / 2, y: p.y });
+      return;
+    }
+    if (a.burbuja) S.tab = a.burbuja;
+    abrirPanel();
+  });
+
   // ── Interacción ──
-  function abrir() {
-    if (S.modo === "abierta") return;
+  function abrirPanel() {
+    if (!S.conectada) { S.modo = "abierta"; return pintar(); }
+    if (S.novedad && S.recientes.size) S.tab = "aprobaciones";
+    S.novedad = false;
     S.modo = "abierta";
     pintar();
   }
   function cerrarPanel() {
     if (S.modo !== "abierta" || S.codigo) return;
-    S.modo = "compacta";
+    S.recientes.clear();
+    S.modo = "reposo";
     pintar();
+    subir(1500);
     setTimeout(siguienteAlerta, 400);
   }
-  // Se abre SOLO con clic (piloto 2026-12-01: abrir al pasar el ratón tapaba las pestañas). Al
-  // pasar el ratón solo se ilumina (CSS). Arrastrarla la mueve; soltarla deja su sitio guardado.
-  let pulsado = null;
-  let arrastrada = false;
-  let moviendo = false;
-  el.addEventListener("mousedown", (e) => {
-    arrastrada = false; // cada pulsación empieza siendo un clic
-    if (e.button !== 0 || S.modo === "abierta" || S.codigo) return;
-    pulsado = { x: e.screenX, y: e.screenY, burbuja: e.target.closest("[data-burbuja]")?.dataset.burbuja };
-  });
-  window.addEventListener("mousemove", (e) => {
-    if (!pulsado || moviendo) return;
-    if (Math.abs(e.screenX - pulsado.x) + Math.abs(e.screenY - pulsado.y) < 5) return;
-    moviendo = true;
-    arrastrada = true;
-    // Windows se queda con el ratón mientras arrastra y a veces no avisa al soltar: se suelta ya.
-    pulsado = null;
-    T.window
-      .getCurrentWindow()
-      .startDragging()
-      .catch(() => {})
-      .finally(() => { moviendo = false; });
-  });
-  window.addEventListener("mouseup", () => {
-    if (pulsado?.burbuja && !moviendo) S.tab = pulsado.burbuja;
-    pulsado = null;
-    moviendo = false;
-  });
-  // Cuando la persona la arrastró, se guarda dónde quedó (el medio de su borde de arriba).
-  let guardarSitio = null;
-  T.window.getCurrentWindow().onMoved(() => {
-    if (!arrastrada) return;
-    clearTimeout(guardarSitio);
-    guardarSitio = setTimeout(async () => {
-      const w = T.window.getCurrentWindow();
-      const [p, t] = await Promise.all([w.outerPosition(), w.outerSize()]);
-      guardar("ancla", { x: p.x + t.width / 2, y: p.y });
-      arrastrada = false;
-    }, 400);
-  });
-  // Clic fuera de la isla (en cualquier otra ventana): se cierra.
-  window.addEventListener("blur", () => cerrarPanel());
   el.addEventListener("click", (e) => {
-    if (arrastrada) return; // fue un arrastre, no un clic
+    if (e.target.closest("[data-descartar]")) {
+      S.novedad = false; S.recientes.clear(); S.alertas = [];
+      S.modo = escondida() ? "oculta" : "reposo";
+      return pintar();
+    }
     const a = e.target.closest("[data-accion]");
     if (a?.dataset.accion === "pedir") return pedirCodigo();
     if (a?.dataset.accion === "abrir-conectar") return invoke("abrir_atlas", { ruta: S.codigo?.ruta ?? null });
@@ -428,36 +469,46 @@
     if (c) return cerrar(c.dataset.cerrar);
     const tab = e.target.closest("[data-tab]");
     if (tab) { S.tab = tab.dataset.tab; return pintar(); }
+    if (e.target.closest("[data-chat]")) return invoke("abrir_chat").catch(() => {});
     const ab = e.target.closest("[data-abrir]");
     if (ab) return invoke("abrir_atlas", { ruta: ab.dataset.abrir });
-    if (S.modo === "alerta") { S.modo = "compacta"; S.alertaActual = null; }
-    if (!S.conectada) { S.modo = "abierta"; return pintar(); }
-    abrir();
+    if (!S.conectada && S.modo !== "abierta") { S.modo = "abierta"; return pintar(); }
   });
+  // Escondida: baja si el ratón se queda un instante en la línea; sube al irse.
+  let espera = null;
+  document.addEventListener("mouseenter", () => {
+    clearTimeout(esconderEn);
+    if (S.modo === "oculta") { clearTimeout(espera); espera = setTimeout(bajar, 350); }
+  });
+  document.addEventListener("mouseleave", () => { clearTimeout(espera); if (S.modo === "reposo") subir(); });
+  window.addEventListener("blur", () => cerrarPanel());
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { S.codigo = null; cerrarPanel(); } });
 
-  // Desde el ícono junto al reloj.
+  // Lo que cambia el launcher (comparten este almacén) y lo que llega del ícono junto al reloj.
+  window.addEventListener("storage", (e) => {
+    if (e.key === "isla-modo") { S.modo = escondida() && !S.novedad ? "oculta" : "reposo"; ultimoTam = ""; pintar(); }
+    if (e.key === "ancla") { ultimoTam = ""; ajustar(); }
+    if (e.key === "isla-ver") { bajar(); subir(4000); }
+    if (e.key === "d21-conexion") { invoke("estado_conexion").then((c) => (c ? conectada() : desconectada())).catch(() => {}); }
+  });
   T.event.listen("silenciar", ({ payload }) => {
-    if (payload === "nada") { silencioHasta = 0; }
+    if (payload === "nada") silencioHasta = 0;
     else if (S.estado?.config && !S.estado.config.silenciable) { aviso("El Director desactivó el silencio de la isla."); return; }
-    else if (payload === "hora") { silencioHasta = Date.now() + 3_600_000; }
+    else if (payload === "hora") silencioHasta = Date.now() + 3_600_000;
     else { const m = new Date(); m.setDate(m.getDate() + 1); m.setHours(7, 0, 0, 0); silencioHasta = m.getTime(); }
     guardar("silencioHasta", silencioHasta);
     S.alertas = [];
     pintar();
   });
   T.event.listen("desconectada", desconectada);
-  T.event.listen("centrar", () => {
-    try { localStorage.removeItem("ancla"); } catch {}
-    ultimoTam = "";
-    ajustar();
-  });
+  T.event.listen("centrar", () => { try { localStorage.removeItem("ancla"); } catch {} ultimoTam = ""; ajustar(); });
 
   // ── Arranque ──
   (async () => {
     S.conectada = await invoke("estado_conexion").catch(() => false);
+    S.modo = S.conectada && escondida() ? "oculta" : "reposo";
     pintar();
-    await invoke("mostrar_isla").catch(() => {});
+    if (!guardado("isla-pausada", false)) await invoke("mostrar_isla", { visible: true }).catch(() => {});
     if (S.conectada) cargar();
     setInterval(revisarReloj, 30_000);
   })();
