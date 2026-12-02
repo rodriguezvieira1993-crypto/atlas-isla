@@ -1,6 +1,6 @@
 [package]
 name = "atlas-isla"
-version = "0.2.0"
+version = "0.2.1"
 description = "D21 Launcher: el ecosistema D21 en el escritorio (ATLAS, la isla, el chat y los programas de diseño)"
 authors = ["D21"]
 edition = "2021"

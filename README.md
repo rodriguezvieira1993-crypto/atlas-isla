@@ -1,9 +1,12 @@
-# ATLAS para Windows
+# D21 Launcher · Ecosistema D21
 
-Programa de escritorio de D21 (paso 3 del plan `docs/plan-isla-escritorio.md` del repositorio de ATLAS).
+Programa de escritorio de D21 (antes «ATLAS para Windows»; plan en `docs/plan-isla-escritorio.md` del repositorio de ATLAS).
 
-- **Ventana de ATLAS**: la web de siempre, con ícono en el menú Inicio. Cerrarla la esconde; el programa sigue en la bandeja.
-- **La isla**: la píldora de tareas y pendientes arriba en el centro de la pantalla (diseño D aprobado). Se esconde sola si hay algo a pantalla completa.
+- **Launcher** (ventana de inicio, azules de D21): portada que rota, «Tus aplicaciones» (ATLAS, la isla, el chat y los programas de diseño de Laura), ajustes y aviso de versión nueva.
+- **Chat «Pregúntale a ATLAS»** (solo el Director): ícono propio junto al reloj y atajo Ctrl+Shift+Espacio; abre `/isla/chat` como panel encima de la bandeja.
+
+- **Ventana de ATLAS**: la web de siempre, en su propia ventana. Cerrarla la esconde; el programa sigue en la bandeja.
+- **La isla**: tareas y aprobaciones. Se esconde arriba como una línea y baja al dejar el ratón; las novedades bajan brillando. Se esconde sola con algo a pantalla completa.
 - **Ícono junto al reloj**: abrir ATLAS, silenciar (1 hora / hasta mañana), desconectar esta computadora, salir.
 - Arranca con Windows (solo la isla), no se abre dos veces y se actualiza solo con versiones firmadas.
 
@@ -17,7 +20,7 @@ Todo pedido a ATLAS lo hace la parte nativa (`src-tauri/src/api.rs`): la página
 
 ## Estructura
 
-- `ui/` — la isla (HTML, CSS y JS sin compilar).
+- `ui/` — el launcher (`launcher.*`) y la isla (`index.html`, `isla.*`), sin compilar. `ui/img/` solo lleva imágenes de D21 y capturas con nombres de ejemplo: **este repositorio es público, no subir material de clientes**.
 - `src-tauri/` — el programa (Rust): ventanas, bandeja, conexión, pantalla completa, actualizador.
 - `.github/workflows/instalador.yml` — compila en GitHub. Una etiqueta `v*` arma el instalador firmado como **borrador**; se publica a mano con el OK de Alejandro.
 

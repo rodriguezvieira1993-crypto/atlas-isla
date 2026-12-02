@@ -54,15 +54,17 @@ fn mostrar_launcher(app: &AppHandle) {
     }
 }
 
+// Asíncronos a propósito: en Windows, crear una ventana dentro de un comando síncrono deja el
+// programa esperando y la ventana no aparece (piloto 0.2.0: «le di a ATLAS y no abrió»).
 #[tauri::command]
-fn abrir_atlas(app: AppHandle, window: Window, ruta: Option<String>) -> Result<(), String> {
+async fn abrir_atlas(app: AppHandle, window: Window, ruta: Option<String>) -> Result<(), String> {
     solo_local(&window)?;
     ventanas::mostrar_atlas(&app, ruta.as_deref());
     Ok(())
 }
 
 #[tauri::command]
-fn abrir_chat(app: AppHandle, window: Window) -> Result<(), String> {
+async fn abrir_chat(app: AppHandle, window: Window) -> Result<(), String> {
     solo_local(&window)?;
     ventanas::alternar_chat(&app);
     Ok(())
