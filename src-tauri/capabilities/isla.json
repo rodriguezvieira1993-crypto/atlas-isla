@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "isla",
+  "description": "Solo la ventana de la isla (página local) habla con el programa. La ventana de ATLAS es la web de siempre y no tiene permisos sobre la computadora.",
+  "windows": ["isla"],
+  "permissions": ["core:default", "core:event:default"]
+}

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ATLAS",
+  "version": "0.1.0",
+  "identifier": "com.d21.atlas-isla",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "ATLAS",
+        "url": "https://atlas-app.7iw1lw.easypanel.host/",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 900,
+        "minHeight": 600,
+        "center": true,
+        "visible": false
+      },
+      {
+        "label": "isla",
+        "title": "Isla de ATLAS",
+        "url": "index.html",
+        "width": 440,
+        "height": 72,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "focus": false,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "publisher": "D21",
+    "shortDescription": "ATLAS para Windows",
+    "longDescription": "ATLAS en su propia ventana, la isla de tareas y pendientes, y el trabajo sin conexión.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "languages": ["Spanish"],
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUwMzVCREZENzU3QTZERTUKUldUbGJYcDEvYjAxVUxocTh0ejNmSjFFczlkNU4wMzNoMWIzZHFvZ042MHA3ZzArcVFOMmlybXUK",
+      "endpoints": [
+        "https://github.com/rodriguezvieira1993-crypto/atlas-isla/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

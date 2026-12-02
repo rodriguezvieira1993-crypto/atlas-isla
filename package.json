@@ -1,0 +1,12 @@
+{
+  "name": "atlas-isla",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ATLAS para Windows: la ventana de ATLAS, la isla y el trabajo sin conexión",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
