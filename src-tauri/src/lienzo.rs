@@ -9,7 +9,7 @@
 use crate::solo_local;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::io::Read;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{Emitter, Window};
@@ -90,16 +90,13 @@ pub async fn lienzo_estado(window: Window) -> Result<Estado, String> {
     Ok(Estado { instalado, nueva })
 }
 
-/// Firma minisign en el formato del updater de Tauri: base64 del archivo `.sig`.
-fn firma_valida(datos: &[u8], firma_b64: &str) -> bool {
+/// Llave y firma minisign en el formato del updater de Tauri (base64 del texto de cada una).
+fn llave_y_firma(firma_b64: &str) -> Option<(minisign_verify::PublicKey, minisign_verify::Signature)> {
     use base64::Engine;
     let b64 = base64::engine::general_purpose::STANDARD;
-    let Some(llave) = b64.decode(LLAVE).ok().and_then(|v| String::from_utf8(v).ok()) else { return false };
-    let Some(firma) = b64.decode(firma_b64.trim()).ok().and_then(|v| String::from_utf8(v).ok()) else { return false };
-    let (Ok(pk), Ok(sig)) = (minisign_verify::PublicKey::decode(&llave), minisign_verify::Signature::decode(&firma)) else {
-        return false;
-    };
-    pk.verify(datos, &sig, true).is_ok()
+    let llave = String::from_utf8(b64.decode(LLAVE).ok()?).ok()?;
+    let firma = String::from_utf8(b64.decode(firma_b64.trim()).ok()?).ok()?;
+    Some((minisign_verify::PublicKey::decode(&llave).ok()?, minisign_verify::Signature::decode(&firma).ok()?))
 }
 
 /// Un .exe abierto en Windows no se deja abrir para escritura: así sabemos si D21 Lienzo está abierto.
@@ -107,13 +104,14 @@ fn en_uso(exe: &Path) -> bool {
     exe.is_file() && std::fs::OpenOptions::new().write(true).open(exe).is_err()
 }
 
-/// Descomprime en `.nuevo` y luego reemplaza los archivos del programa uno por uno, sin tocar
-/// `PhotoCraftData` ni nada que el zip no traiga.
-fn descomprimir(zip: &[u8], dir: &Path) -> Result<(), String> {
+/// Descomprime en `.nuevo` (directo al disco, sin cargar el programa en memoria) y luego reemplaza
+/// los archivos uno por uno, sin tocar `PhotoCraftData` ni nada que el zip no traiga.
+fn descomprimir(zip: &Path, dir: &Path) -> Result<(), String> {
     let nuevo = dir.join(".nuevo");
     let _ = std::fs::remove_dir_all(&nuevo);
     std::fs::create_dir_all(&nuevo).map_err(|e| e.to_string())?;
-    let mut archivo = zip::ZipArchive::new(std::io::Cursor::new(zip)).map_err(|_| "El zip vino dañado.")?;
+    let f = std::fs::File::open(zip).map_err(|e| e.to_string())?;
+    let mut archivo = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|_| "El zip vino dañado.")?;
     let mut nombres = Vec::new();
     for i in 0..archivo.len() {
         let mut e = archivo.by_index(i).map_err(|e| e.to_string())?;
@@ -125,9 +123,8 @@ fn descomprimir(zip: &[u8], dir: &Path) -> Result<(), String> {
         if nombre.to_string_lossy().eq_ignore_ascii_case(DATOS) {
             continue;
         }
-        let mut buf = Vec::with_capacity(e.size() as usize);
-        e.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-        std::fs::write(nuevo.join(&nombre), buf).map_err(|e| e.to_string())?;
+        let mut salida = std::fs::File::create(nuevo.join(&nombre)).map_err(|e| e.to_string())?;
+        std::io::copy(&mut e, &mut salida).map_err(|_| "No pude descomprimir D21 Lienzo (¿hay espacio en el disco?).")?;
         nombres.push(nombre);
     }
     if !nuevo.join(EXE).is_file() {
@@ -155,38 +152,48 @@ pub async fn lienzo_instalar(window: Window) -> Result<Instalado, String> {
         return Err("La versión publicada no trae la firma de D21; no la instalo.".into());
     }
 
-    let mut r = cliente(900)?
+    let (pk, sig) = llave_y_firma(&m.firma).ok_or("La firma de D21 vino dañada; no la instalo.")?;
+    let mut verificador = pk.verify_stream(&sig).map_err(|_| "La firma de D21 no es del tipo esperado; no la instalo.")?;
+
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let descarga = dir.join(".descarga.zip");
+    let mut r = cliente(1800)?
         .get(&m.url)
         .send()
         .await
         .and_then(|r| r.error_for_status())
         .map_err(|_| "No pude bajar D21 Lienzo.".to_string())?;
     let total = r.content_length().unwrap_or(m.tamano);
-    let mut datos = Vec::with_capacity(total as usize);
-    let mut ultimo = 0u64;
+    let mut archivo = std::fs::File::create(&descarga).map_err(|e| e.to_string())?;
+    let mut hash = Sha256::new();
+    let (mut bajado, mut ultimo) = (0u64, 0u64);
     while let Some(c) = r.chunk().await.map_err(|_| "Se cortó la descarga de D21 Lienzo.".to_string())? {
-        datos.extend_from_slice(&c);
-        let bajado = datos.len() as u64;
-        if bajado - ultimo > 512 * 1024 || bajado == total {
+        archivo.write_all(&c).map_err(|_| "No pude guardar la descarga (¿hay espacio en el disco?).".to_string())?;
+        hash.update(&c);
+        verificador.update(&c);
+        bajado += c.len() as u64;
+        if bajado - ultimo > 1024 * 1024 || bajado == total {
             ultimo = bajado;
             let _ = window.emit("lienzo_progreso", (bajado, total));
         }
     }
+    drop(archivo);
 
-    if datos.len() as u64 != m.tamano || format!("{:x}", Sha256::digest(&datos)) != m.sha256.to_lowercase() {
-        return Err("La descarga no coincide con la publicada; no la instalo.".into());
+    let limpiar = |msg: &str| {
+        let _ = std::fs::remove_file(&descarga);
+        msg.to_string()
+    };
+    if bajado != m.tamano || format!("{:x}", hash.finalize()) != m.sha256.to_lowercase() {
+        return Err(limpiar("La descarga no coincide con la publicada; no la instalo."));
     }
-    if !firma_valida(&datos, &m.firma) {
-        return Err("La firma de D21 no coincide; no la instalo.".into());
+    if verificador.finalize().is_err() {
+        return Err(limpiar("La firma de D21 no coincide; no la instalo."));
     }
 
-    let d = dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
-        descomprimir(&datos, &d)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    let (d, z) = (dir.clone(), descarga.clone());
+    let hecho = tauri::async_runtime::spawn_blocking(move || descomprimir(&z, &d)).await.map_err(|e| e.to_string());
+    let _ = std::fs::remove_file(&descarga);
+    hecho??;
 
     let inst = Instalado { version: m.version, etiqueta: m.etiqueta, fecha: m.fecha };
     std::fs::write(dir.join("instalado.json"), serde_json::to_vec_pretty(&inst).unwrap_or_default()).map_err(|e| e.to_string())?;
