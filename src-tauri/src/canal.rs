@@ -1,0 +1,162 @@
+//! EL CANAL PRIVADO CON EL D21 LIENZO (Fase 2 de `docs/plan-laura-photocraft.html` en ATLAS).
+//!
+//! El D21 Lienzo (nuestra copia de PhotoCraft) nunca guarda la clave de ATLAS: le pide las cosas
+//! al launcher por HTTP en `127.0.0.1`, con una llave propia que cambia cada vez que arranca el
+//! launcher. Puerto y llave quedan en `%LOCALAPPDATA%\D21\Lienzo\canal.json`, carpeta del usuario.
+//!
+//! Cerrado a todo lo demás:
+//! - solo escucha en 127.0.0.1 (nada desde otra computadora);
+//! - exige `Authorization: Bearer <llave>` (otra persona o programa sin el archivo no entra);
+//! - rechaza pedidos con `Origin` y con un `Host` que no sea el suyo: una página web abierta en el
+//!   navegador no puede usarlo (ni directo ni con trucos de DNS).
+//!
+//! Rutas (v1):
+//!   GET /v1/hola    → { launcher, conectada }
+//!   GET /v1/fichas  → las fichas de ATLAS (`/api/isla/fichas`): Hoy · Semana · Asignadas
+
+use crate::{api, clave};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn archivo_canal() -> Option<PathBuf> {
+    let l = std::env::var("LOCALAPPDATA").ok()?;
+    Some(PathBuf::from(l).join("D21").join("Lienzo").join("canal.json"))
+}
+
+fn llave_nueva() -> String {
+    let mut b = [0u8; 32];
+    getrandom::getrandom(&mut b).expect("azar del sistema");
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Compara sin cortar en el primer byte distinto (no deja adivinar la llave midiendo tiempos).
+fn igual(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// ¿Se atiende este pedido? Host propio, sin Origin y con la llave.
+pub(crate) fn autorizado(
+    host: Option<&str>,
+    origin: Option<&str>,
+    auth: Option<&str>,
+    puerto: u16,
+    llave: &str,
+) -> bool {
+    let host_ok = host.is_some_and(|h| h == format!("127.0.0.1:{puerto}") || h == format!("localhost:{puerto}"));
+    let auth_ok = auth.and_then(|a| a.strip_prefix("Bearer ")).is_some_and(|k| igual(k.trim(), llave));
+    host_ok && origin.is_none() && auth_ok
+}
+
+/// Lo que responde cada ruta: (estado HTTP, cuerpo).
+async fn atender(metodo: &str, ruta: &str) -> (u16, Value) {
+    match (metodo, ruta) {
+        ("GET", "/v1/hola") => (200, json!({ "launcher": VERSION, "conectada": clave::leer().is_some() })),
+        ("GET", "/v1/fichas") => match api::pedido(reqwest::Method::GET, "/api/isla/fichas", None).await {
+            Ok(v) if v.get("error").is_some() => (403, v),
+            Ok(v) => (200, v),
+            Err(e) if e == "desconectada" => {
+                (401, json!({ "error": "desconectada", "mensaje": "Conecta el D21 Launcher a ATLAS." }))
+            }
+            Err(e) if e == "sin_red" => (503, json!({ "error": "sin_red", "mensaje": "Sin conexión con ATLAS." })),
+            Err(e) => (502, json!({ "error": "atlas", "mensaje": e })),
+        },
+        _ => (404, json!({ "error": "no_existe" })),
+    }
+}
+
+fn cabecera<'a>(r: &'a tiny_http::Request, nombre: &str) -> Option<&'a str> {
+    r.headers().iter().find(|h| h.field.equiv(nombre)).map(|h| h.value.as_str())
+}
+
+fn responder(r: tiny_http::Request, estado: u16, cuerpo: &Value) {
+    let tipo = tiny_http::Header::from_bytes("Content-Type", "application/json; charset=utf-8").expect("cabecera");
+    let cache = tiny_http::Header::from_bytes("Cache-Control", "no-store").expect("cabecera");
+    let res = tiny_http::Response::from_string(cuerpo.to_string())
+        .with_status_code(estado)
+        .with_header(tipo)
+        .with_header(cache);
+    let _ = r.respond(res);
+}
+
+/// Atiende pedidos hasta que se cierre el programa. Cada pedido en su hilo: uno lento (ATLAS
+/// tardando) no frena al siguiente.
+pub(crate) fn servir(server: tiny_http::Server, puerto: u16, llave: String) {
+    let llave = std::sync::Arc::new(llave);
+    for r in server.incoming_requests() {
+        let llave = llave.clone();
+        std::thread::spawn(move || {
+            if !autorizado(cabecera(&r, "Host"), cabecera(&r, "Origin"), cabecera(&r, "Authorization"), puerto, &llave) {
+                return responder(r, 403, &json!({ "error": "no_autorizado" }));
+            }
+            let metodo = r.method().as_str().to_string();
+            let ruta = r.url().split('?').next().unwrap_or("").to_string();
+            let (estado, cuerpo) = tauri::async_runtime::block_on(atender(&metodo, &ruta));
+            responder(r, estado, &cuerpo);
+        });
+    }
+}
+
+/// Abre el canal en un puerto libre y deja puerto y llave para el D21 Lienzo.
+pub fn abrir() {
+    let Ok(server) = tiny_http::Server::http("127.0.0.1:0") else { return };
+    let Some(puerto) = server.server_addr().to_ip().map(|a| a.port()) else { return };
+    let llave = llave_nueva();
+    if let Some(f) = archivo_canal() {
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let datos = json!({ "puerto": puerto, "llave": llave, "launcher": VERSION, "pid": std::process::id() });
+        if std::fs::write(&f, datos.to_string()).is_err() {
+            return;
+        }
+    }
+    std::thread::spawn(move || servir(server, puerto, llave));
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn solo_con_host_propio_sin_origin_y_con_llave() {
+        let k = "abc123";
+        assert!(autorizado(Some("127.0.0.1:5000"), None, Some("Bearer abc123"), 5000, k));
+        assert!(autorizado(Some("localhost:5000"), None, Some("Bearer abc123"), 5000, k));
+        assert!(!autorizado(Some("127.0.0.1:5000"), None, Some("Bearer abc124"), 5000, k));
+        assert!(!autorizado(Some("127.0.0.1:5000"), None, Some("abc123"), 5000, k));
+        assert!(!autorizado(Some("127.0.0.1:5000"), None, None, 5000, k));
+        assert!(!autorizado(Some("127.0.0.1:5000"), Some("https://pagina.com"), Some("Bearer abc123"), 5000, k));
+        assert!(!autorizado(Some("atacante.com:5000"), None, Some("Bearer abc123"), 5000, k));
+        assert!(!autorizado(None, None, Some("Bearer abc123"), 5000, k));
+    }
+
+    #[test]
+    fn llaves_distintas_y_largas() {
+        let (a, b) = (llave_nueva(), llave_nueva());
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+    }
+
+    fn pedir(puerto: u16, extra: &str) -> String {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", puerto)).unwrap();
+        write!(s, "GET /v1/hola HTTP/1.1\r\nHost: 127.0.0.1:{puerto}\r\nConnection: close\r\n{extra}\r\n").unwrap();
+        let mut r = String::new();
+        s.read_to_string(&mut r).unwrap();
+        r
+    }
+
+    #[test]
+    fn el_servidor_de_verdad() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let puerto = server.server_addr().to_ip().unwrap().port();
+        std::thread::spawn(move || servir(server, puerto, "llave-de-prueba".into()));
+        let ok = pedir(puerto, "Authorization: Bearer llave-de-prueba\r\n");
+        assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
+        assert!(ok.contains("\"launcher\""));
+        assert!(pedir(puerto, "Authorization: Bearer otra\r\n").starts_with("HTTP/1.1 403"));
+        assert!(pedir(puerto, "Authorization: Bearer llave-de-prueba\r\nOrigin: https://x.com\r\n").starts_with("HTTP/1.1 403"));
+    }
+}

@@ -34,6 +34,10 @@ jobs:
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
+      - name: Pruebas
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
       # Lo que dice «novedades.txt» es lo que el launcher muestra en el aviso de versión nueva.
       - name: Leer las novedades
         id: novedades

@@ -11,6 +11,7 @@
 
 mod actualizar;
 mod api;
+mod canal;
 mod clave;
 mod pantalla;
 mod lienzo;
@@ -318,6 +319,8 @@ pub fn run() {
             }
             bandeja.build(app)?;
 
+            // El canal privado con el D21 Lienzo (fichas de ATLAS sin darle la clave).
+            canal::abrir();
             pantalla::vigilar(handle.clone());
             actualizar::revisar_al_arrancar(handle);
             Ok(())

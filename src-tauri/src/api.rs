@@ -103,7 +103,7 @@ pub async fn revisar_codigo(window: Window, conexion: State<'_, Conexion>) -> Re
     }
 }
 
-async fn pedido(metodo: reqwest::Method, ruta: &str, cuerpo: Option<Value>) -> Result<Value, String> {
+pub(crate) async fn pedido(metodo: reqwest::Method, ruta: &str, cuerpo: Option<Value>) -> Result<Value, String> {
     if !ruta_valida(ruta) {
         return Err("Ruta no permitida.".into());
     }
