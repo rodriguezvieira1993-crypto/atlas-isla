@@ -67,7 +67,10 @@ async fn atender(metodo: &str, ruta: &str) -> (u16, Value) {
 }
 
 fn cabecera<'a>(r: &'a tiny_http::Request, nombre: &str) -> Option<&'a str> {
-    r.headers().iter().find(|h| h.field.equiv(nombre)).map(|h| h.value.as_str())
+    r.headers()
+        .iter()
+        .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(nombre))
+        .map(|h| h.value.as_str())
 }
 
 fn responder(r: tiny_http::Request, estado: u16, cuerpo: &Value) {
