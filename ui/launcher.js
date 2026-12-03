@@ -15,6 +15,7 @@
     isla: '<rect x="5" y="3" width="14" height="5" rx="2.5"/><path d="M4 21h16M8 14h8"/>',
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/>',
     sin: '<path d="M1 1l22 22M16.7 11.1A10.9 10.9 0 0 1 19 12.6M5 12.6a10.9 10.9 0 0 1 5.2-2.5M8.5 16.1a5 5 0 0 1 7 0M12 20h.01"/>',
+    lienzo: '<rect x="3" y="3" width="18" height="13" rx="1.5"/><path d="M12 16v5M8 21l4-5 4 5"/><path d="M7 12l3-3 2 2 3-4 2 3"/>',
     PhotoCraft: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
     VectorCraft: '<path d="M12 19l7-7 3 3-7 7z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z"/><circle cx="11" cy="11" r="2"/>',
     LightCraft: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -25,7 +26,7 @@
   const DESC = { PhotoCraft: "Como Photoshop", VectorCraft: "Como Illustrator", LightCraft: "Como Lightroom", FilmCraft: "Como Premiere", EffectCraft: "Como After Effects", FigCraft: "Como Figma" };
   const AZUL = {
     atlas: "linear-gradient(135deg,#2e4ed7,#081ea5)", isla: "linear-gradient(135deg,#567fe9,#1836c4)", chat: "linear-gradient(135deg,#253784,#0a1238)", sin: "linear-gradient(135deg,#516c9f,#1c2d69)",
-    PhotoCraft: "linear-gradient(135deg,#2279f8,#0b3a9c)", VectorCraft: "linear-gradient(135deg,#6b9afc,#2e4ed7)", LightCraft: "linear-gradient(135deg,#8fb2fa,#3157a1)",
+    lienzo: "linear-gradient(135deg,#2e4ed7,#0b2a8a)", PhotoCraft: "linear-gradient(135deg,#2279f8,#0b3a9c)", VectorCraft: "linear-gradient(135deg,#6b9afc,#2e4ed7)", LightCraft: "linear-gradient(135deg,#8fb2fa,#3157a1)",
     FilmCraft: "linear-gradient(135deg,#314394,#121f5c)", EffectCraft: "linear-gradient(135deg,#4271b2,#1c2d69)", FigCraft: "linear-gradient(135deg,#2f76b7,#0f2d66)",
   };
   const CARGOS = { director: "Director", pm: "PM", asesor_comercial: "Asesora comercial", creador_contenido: "Creador de contenido", disenador: "Diseñador", filmaker: "Filmaker", fotografo: "Fotógrafo", trafficker: "Trafficker" };
@@ -33,6 +34,21 @@
   let conectada = false;
   let persona = null; // { nombre, cargo, tareas, aprobaciones }
   let programas = [];
+  // D21 Lienzo: nuestra copia de PhotoCraft (se publica sola los domingos; la instala el launcher).
+  let lienzo = null; // { instalado: {version, etiqueta, fecha} | null, nueva: {version, etiqueta, fecha, tamano} | null }
+  let lienzoPct = null; // descarga en curso (0-100) o null
+  function lienzoInfo() {
+    if (!lienzo) return null;
+    const i = lienzo.instalado, n = lienzo.nueva;
+    const bajando = lienzoPct !== null;
+    return {
+      accion: bajando ? "lienzo:esperar" : !i || n ? "lienzo:instalar" : "lienzo:abrir",
+      btn: bajando ? `Bajando ${lienzoPct}%` : !i ? "Instalar" : n ? "Actualizar" : "Abrir D21 Lienzo",
+      est: bajando ? `${lienzoPct}%` : !i ? "Instalar" : n ? "Actualizar" : "v" + i.version,
+      sub: bajando ? "Bajando…" : !i ? "Sin instalar" : `Versión ${i.version} · ${i.fecha}` + (n ? " · hay una nueva" : ""),
+      apagada: !i,
+    };
+  }
 
   // ── Portada que rota ──
   // Solo programas (decisión 2026-12-02): ATLAS —que trae la isla y el chat por dentro— y los de
@@ -61,7 +77,13 @@
         btn: p.instalado ? `Abrir ${p.nombre}` : "Instalar", accion: p.instalado ? "abrir:" + p.nombre : "instalar:" + p.nombre,
         sub: p.instalado ? (p.version ? "Versión " + p.version : "Instalado") : "Sin instalar",
       }));
-    return [atlas, ...diseno];
+    const l = lienzoInfo();
+    const lz = l ? [{
+      etq: "PROGRAMA DE DISEÑO · D21", t: "D21 Lienzo", id: "lienzo",
+      d: "Nuestra copia de PhotoCraft, al día cada domingo. Pronto con tus pendientes y Laura adentro.",
+      btn: l.btn, accion: l.accion, sub: l.sub,
+    }] : [];
+    return [atlas, ...lz, ...diseno];
   }
   let actual = 0, temp = null;
   function portada(i) {
@@ -96,7 +118,9 @@
       { id: "atlas", n: "ATLAS", s: persona?.cargo === "director" ? "Con la isla y el chat" : "Con la isla de tareas", accion: "atlas" },
     ];
     const laura = programas.map((p) => ({ id: p.nombre, n: p.nombre, s: DESC[p.nombre], accion: p.instalado ? "abrir:" + p.nombre : "instalar:" + p.nombre, est: p.instalado ? (p.version ? "v" + p.version : "Instalado") : "Instalar", apagada: !p.instalado }));
-    const todas = [...propias, ...laura];
+    const l = lienzoInfo();
+    const lz = l ? [{ id: "lienzo", n: "D21 Lienzo", s: "PhotoCraft de D21", accion: l.accion, est: l.est, apagada: l.apagada }] : [];
+    const todas = [...propias, ...lz, ...laura];
     $("cuenta").textContent = `${todas.length} programas`;
     $("apps").innerHTML = todas.map((a) => `<button class="tile${a.apagada ? " apagada" : ""}" style="background:${AZUL[a.id]}" data-accion="${esc(a.accion)}">${a.est ? `<span class="est">${esc(a.est)}</span>` : ""}<span class="gl"><svg viewBox="0 0 24 24">${G[a.id]}</svg></span><b>${esc(a.n)}<small>${esc(a.s)}</small></b></button>`).join("");
     bordes();
@@ -118,6 +142,9 @@
       if (accion === "isla") { guardar("isla-ver", Date.now()); return toast("La isla baja un momento arriba de tu pantalla"); }
       if (accion === "programas") return $("programas").scrollIntoView({ behavior: "smooth" });
       if (accion.startsWith("abrir:")) { await invoke("abrir_programa", { nombre: accion.slice(6) }); return toast(`Abriendo ${accion.slice(6)}…`); }
+      if (accion === "lienzo:abrir") { await invoke("lienzo_abrir"); return toast("Abriendo D21 Lienzo…"); }
+      if (accion === "lienzo:esperar") return toast("D21 Lienzo se está bajando");
+      if (accion === "lienzo:instalar") return instalarLienzo();
       if (accion.startsWith("instalar:")) { await invoke("instalar_programa", { nombre: accion.slice(9) }); return toast("Se abrió su página oficial de descargas"); }
     } catch (e) { toast(String(e)); }
   }
@@ -130,6 +157,31 @@
       $(ir.dataset.ir).scrollIntoView({ behavior: "smooth" });
     }
   });
+
+  function pintarLienzo() { aplicaciones(); portada(actual); }
+  async function instalarLienzo() {
+    lienzoPct = 0; pintarLienzo();
+    toast(lienzo?.instalado ? "Actualizando D21 Lienzo…" : "Instalando D21 Lienzo…");
+    try {
+      const inst = await invoke("lienzo_instalar");
+      lienzo = { instalado: inst, nueva: null };
+      toast(`D21 Lienzo ${inst.version} listo`);
+    } catch (e) { toast(String(e)); }
+    lienzoPct = null; pintarLienzo();
+  }
+  let lienzoRevisado = 0;
+  async function revisarLienzo() {
+    if (lienzoPct !== null) return;
+    lienzoRevisado = Date.now();
+    try { lienzo = await invoke("lienzo_estado"); pintarLienzo(); } catch {}
+  }
+  T.event.listen("lienzo_progreso", ({ payload }) => {
+    const [bajado, total] = payload;
+    const pct = total ? Math.min(100, Math.floor((bajado / total) * 100)) : 0;
+    if (lienzoPct !== null && pct !== lienzoPct) { lienzoPct = pct; aplicaciones(); if (destacados()[actual]?.id === "lienzo") portada(actual); }
+  });
+  // Al volver al launcher se revisa si hay versión nueva (como mucho cada 10 minutos).
+  addEventListener("focus", () => { if (Date.now() - lienzoRevisado > 600_000) revisarLienzo(); });
 
   // ── Ajustes de la isla (los lee la isla al instante) ──
   function pintarAjustes() {
@@ -222,6 +274,7 @@
     invoke("estado_version").then((v) => { $("verActual").textContent = "versión " + v.actual; mostrarVersion(v); }).catch(() => {});
     invoke("arranque", { activo: null }).then((v) => $("arranque").setAttribute("aria-checked", String(v))).catch(() => {});
     invoke("programas").then((p) => { programas = p; aplicaciones(); portada(actual); }).catch(() => {});
+    revisarLienzo();
     await cargarPersona();
   })();
 })();

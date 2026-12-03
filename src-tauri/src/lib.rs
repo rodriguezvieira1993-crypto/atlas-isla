@@ -13,6 +13,7 @@ mod actualizar;
 mod api;
 mod clave;
 mod pantalla;
+mod lienzo;
 mod programas;
 mod ventanas;
 
@@ -245,6 +246,9 @@ pub fn run() {
             programas::programas,
             programas::abrir_programa,
             programas::instalar_programa,
+            lienzo::lienzo_estado,
+            lienzo::lienzo_instalar,
+            lienzo::lienzo_abrir,
             actualizar::estado_version,
             actualizar::instalar_version,
             abrir_atlas,
