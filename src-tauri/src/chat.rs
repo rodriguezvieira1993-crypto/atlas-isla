@@ -537,8 +537,15 @@ fn turno(id: String, doc: Value, ficha: Value) {
 pub(crate) fn conexion_del_lienzo() -> Result<(u16, String), String> {
     let no = "El D21 Lienzo tiene que estar abierto para que Laura trabaje en tu documento. Ábrelo y vuelve a enviar.";
     let f = laura::base().ok_or(no)?.join("PhotoCraftData").join("agent-connection.json");
-    let txt = std::fs::read_to_string(f).map_err(|_| no.to_string())?;
-    leer_conexion(&txt).ok_or_else(|| no.to_string())
+    // En el primer mensaje el Lienzo enciende el permiso y envía a la vez: el archivo aparece en
+    // su siguiente cuadro, así que se espera un poco antes de darlo por cerrado.
+    for _ in 0..50 {
+        if let Some(c) = std::fs::read_to_string(&f).ok().and_then(|t| leer_conexion(&t)) {
+            return Ok(c);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err(no.to_string())
 }
 
 pub(crate) fn leer_conexion(txt: &str) -> Option<(u16, String)> {
