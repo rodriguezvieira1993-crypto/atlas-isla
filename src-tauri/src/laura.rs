@@ -273,7 +273,9 @@ pulsó «Ejecutar con Laura». No está mirando este chat: trabajas sola, de pri
     }
     let marca = texto(ficha, "marca");
     if !marca.is_empty() {
-        s.push_str(&format!("- Carpeta «01 Marca» del cliente en Drive: https://drive.google.com/drive/folders/{marca}\n"));
+        // El Lienzo manda la dirección completa; si llega solo el id de la carpeta, se arma.
+        let url = if marca.starts_with("https://") { marca } else { format!("https://drive.google.com/drive/folders/{marca}") };
+        s.push_str(&format!("- Carpeta «01 Marca» del cliente en Drive: {url}\n"));
     }
     s.push_str(&format!(
         "\nCARPETA DE ESTE TRABAJO: {carpeta}\nTodo lo que hagas (script, insumos, PSD, PNG, notas) va aquí. \
