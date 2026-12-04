@@ -14,6 +14,7 @@ mod api;
 mod canal;
 mod clave;
 mod pantalla;
+mod laura;
 mod lienzo;
 mod programas;
 mod ventanas;

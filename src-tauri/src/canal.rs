@@ -13,8 +13,12 @@
 //! Rutas (v1):
 //!   GET /v1/hola    → { launcher, conectada }
 //!   GET /v1/fichas  → las fichas de ATLAS (`/api/isla/fichas`): Hoy · Semana · Asignadas
+//!   GET  /v1/laura                    → { max, listo_para_laura, trabajos } (ver `laura.rs`)
+//!   POST /v1/laura          {fichas}  → pone las fichas en cola para Laura
+//!   POST /v1/laura/max      {max}     → cuántas hace a la vez (1 a 5)
+//!   POST /v1/laura/<id>/cancelar · /quitar · /carpeta · /subir {nota}
 
-use crate::{api, clave};
+use crate::{api, clave, laura};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -49,8 +53,50 @@ pub(crate) fn autorizado(
     host_ok && origin.is_none() && auth_ok
 }
 
+fn hecho(r: Result<(), String>) -> (u16, Value) {
+    match r {
+        Ok(()) => (200, laura::estado()),
+        Err(e) => (409, json!({ "error": "laura", "mensaje": e })),
+    }
+}
+
+/// Las rutas de Laura: `/v1/laura`, `/v1/laura/max` y `/v1/laura/<id>/<acción>`.
+fn atender_laura(metodo: &str, resto: &str, cuerpo: &Value) -> (u16, Value) {
+    let partes: Vec<&str> = resto.split('/').filter(|p| !p.is_empty()).collect();
+    match (metodo, partes.as_slice()) {
+        ("GET", []) => (200, laura::estado()),
+        ("POST", []) => match cuerpo.get("fichas").and_then(Value::as_array) {
+            Some(f) => match laura::encolar(f) {
+                Ok(_) => (200, laura::estado()),
+                Err(e) => (409, json!({ "error": "laura", "mensaje": e })),
+            },
+            None => (400, json!({ "error": "pedido", "mensaje": "Faltan las fichas." })),
+        },
+        ("POST", ["max"]) => match cuerpo.get("max").and_then(Value::as_u64) {
+            Some(n) => {
+                laura::fijar_max(n as usize);
+                (200, laura::estado())
+            }
+            None => (400, json!({ "error": "pedido", "mensaje": "Falta el máximo." })),
+        },
+        ("POST", [id, accion]) if id.len() <= 80 => match *accion {
+            "cancelar" => hecho(laura::cancelar(id)),
+            "quitar" => hecho(laura::quitar(id)),
+            "carpeta" => hecho(laura::abrir_carpeta(id)),
+            "subir" => hecho(laura::subir(id, cuerpo.get("nota").and_then(Value::as_str).unwrap_or("").to_string())),
+            _ => (404, json!({ "error": "no_existe" })),
+        },
+        _ => (404, json!({ "error": "no_existe" })),
+    }
+}
+
 /// Lo que responde cada ruta: (estado HTTP, cuerpo).
-async fn atender(metodo: &str, ruta: &str) -> (u16, Value) {
+async fn atender(metodo: &str, ruta: &str, cuerpo: &Value) -> (u16, Value) {
+    if let Some(resto) = ruta.strip_prefix("/v1/laura") {
+        if resto.is_empty() || resto.starts_with('/') {
+            return atender_laura(metodo, resto, cuerpo);
+        }
+    }
     match (metodo, ruta) {
         ("GET", "/v1/hola") => (200, json!({ "launcher": VERSION, "conectada": clave::leer().is_some() })),
         ("GET", "/v1/fichas") => match api::pedido(reqwest::Method::GET, "/api/isla/fichas", None).await {
@@ -90,12 +136,20 @@ pub(crate) fn servir(server: tiny_http::Server, puerto: u16, llave: String) {
     for r in server.incoming_requests() {
         let llave = llave.clone();
         std::thread::spawn(move || {
+            let mut r = r;
             if !autorizado(cabecera(&r, "Host"), cabecera(&r, "Origin"), cabecera(&r, "Authorization"), puerto, &llave) {
                 return responder(r, 403, &json!({ "error": "no_autorizado" }));
             }
             let metodo = r.method().as_str().to_string();
             let ruta = r.url().split('?').next().unwrap_or("").to_string();
-            let (estado, cuerpo) = tauri::async_runtime::block_on(atender(&metodo, &ruta));
+            // El cuerpo (solo JSON, hasta 1 MB): las fichas que se le pasan a Laura.
+            let mut texto = String::new();
+            {
+                use std::io::Read;
+                let _ = r.as_reader().take(1_000_000).read_to_string(&mut texto);
+            }
+            let entrada: Value = serde_json::from_str(&texto).unwrap_or(Value::Null);
+            let (estado, cuerpo) = tauri::async_runtime::block_on(atender(&metodo, &ruta, &entrada));
             responder(r, estado, &cuerpo);
         });
     }
