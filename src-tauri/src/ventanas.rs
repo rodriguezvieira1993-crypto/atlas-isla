@@ -5,7 +5,10 @@
 //! dónde navegan:
 //! - un enlace a otra web se abre en el navegador de Windows;
 //! - en el panel del chat, un enlace a ATLAS (una cuenta, una tarjeta) se abre en la ventana grande
-//!   y el chat se queda donde está (`chat-director.tsx`, modo `enVentana`).
+//!   y el chat se queda donde está (`chat-director.tsx`, modo `enVentana`);
+//! - las descargas avisan dentro de la ventana, con «Mostrar en la carpeta» (`descargas.rs`).
+
+use crate::descargas;
 
 use crate::BASE;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,7 +53,11 @@ pub fn mostrar_atlas(app: &AppHandle, ruta: Option<&str>) {
                 .inner_size(1320.0, 840.0)
                 .min_inner_size(900.0, 600.0)
                 .center()
+                .on_download(descargas::al_descargar)
                 .on_navigation(move |u| {
+                    if descargas::mostrar_si_es(&h, u) {
+                        return false;
+                    }
                     if es_de_atlas(u) || u.scheme() == "about" {
                         return true;
                     }
@@ -91,7 +98,11 @@ fn crear_chat(app: &AppHandle) -> Option<WebviewWindow> {
         .always_on_top(true)
         .skip_taskbar(true)
         .visible(false)
+        .on_download(descargas::al_descargar)
         .on_navigation(move |u| {
+            if descargas::mostrar_si_es(&h, u) {
+                return false;
+            }
             if !es_de_atlas(u) {
                 if u.scheme() == "about" {
                     return true;

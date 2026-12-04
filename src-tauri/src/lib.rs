@@ -13,6 +13,7 @@ mod actualizar;
 mod api;
 mod canal;
 mod clave;
+mod descargas;
 mod pantalla;
 mod laura;
 mod lienzo;
@@ -237,6 +238,7 @@ pub fn run() {
         .manage(api::Conexion::default())
         .manage(actualizar::Pendiente::default())
         .manage(ventanas::Chat::default())
+        .manage(descargas::Descargas::default())
         .manage(Isla::default())
         .invoke_handler(tauri::generate_handler![
             api::estado_conexion,
