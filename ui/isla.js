@@ -36,13 +36,24 @@
     alertaActual: null,
     novedad: false, // algo nuevo sin mirar: se queda abajo brillando
     recientes: new Set(), // ids de aprobaciones nuevas (se resaltan en el panel)
-    cerrando: new Set(),
+    hechas: new Set(), // marcadas hechas, guardándose: se ven con ✓ y tachadas al instante
   };
   const preferencia = () => guardado("isla-modo", "oculta"); // oculta | visible
   let silencioHasta = guardado("silencioHasta", 0);
   let avisados = guardado("avisados", {});
   let temporizador = null;
   let esconderEn = null;
+  // Fluidez (2026-12-04): el panel parpadeaba al cerrar una tarea porque cada repintado rehacía
+  // todo con la animación de entrada. Ahora la entrada solo corre al cambiar de modo, un repintado
+  // igual al anterior no toca la pantalla y la fila hecha se pliega en su sitio.
+  let modoPintado = null;
+  let animar = true;
+  let ultimoHtml = "";
+  let focoPintado;
+  // Al irse una fila, la de abajo sube bajo el ratón: un clic de «hecha» ahí sería sin querer.
+  let escudoHasta = 0;
+  const A = () => (animar ? " entra" : "");
+  const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ── Tiempo ──
   const hoyDia = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -107,22 +118,31 @@
 
   // ── Dibujo ──
   function pintar() {
+    animar = S.modo !== modoPintado;
+    modoPintado = S.modo;
+    if (animar || S.modo !== "abierta") focoPintado = undefined;
     el.classList.toggle("abierta", S.modo === "abierta");
     el.classList.toggle("brilla", S.novedad && S.modo === "reposo");
     let html = "";
     if (!S.conectada) {
-      html = S.modo === "abierta" || S.codigo ? panelConectar() : `<div class="bu entra"><div class="cp"><span class="ico k-atlas">${ICO.atlas}</span>Conectar ATLAS</div></div>`;
+      html = S.modo === "abierta" || S.codigo ? panelConectar() : `<div class="bu${A()}"><div class="cp"><span class="ico k-atlas">${ICO.atlas}</span>Conectar ATLAS</div></div>`;
     } else if (S.modo === "oculta") {
       html = "";
     } else if (S.modo === "alerta" && S.alertaActual) {
       const a = S.alertaActual;
-      html = `<div class="bu entra"><div class="al"><span class="p"></span><span style="flex:1;min-width:0"><small>${esc(a.titulo)}</small><b>${esc(a.texto)}</b></span>${a.hora ? `<span class="m">${esc(a.hora)}</span>` : ""}</div></div>`;
+      html = `<div class="bu${A()}"><div class="al"><span class="p"></span><span style="flex:1;min-width:0"><small>${esc(a.titulo)}</small><b>${esc(a.texto)}</b></span>${a.hora ? `<span class="m">${esc(a.hora)}</span>` : ""}</div></div>`;
     } else if (S.modo === "abierta") {
       html = panel();
     } else {
       html = reposo();
     }
-    el.innerHTML = html;
+    if (html !== ultimoHtml) {
+      const scroll = animar ? 0 : el.querySelector(".lista")?.scrollTop ?? 0;
+      el.innerHTML = html;
+      ultimoHtml = html;
+      const lista = el.querySelector(".lista");
+      if (lista && scroll) lista.scrollTop = scroll;
+    }
     document.getElementById("linea")?.remove();
     if (S.conectada && S.modo === "oculta") {
       const l = document.createElement("div");
@@ -146,7 +166,7 @@
         const dentro = b.id === "tareas" ? textoTareas(b.muestra) : b.id === "aprobaciones" ? textoAprob() : "";
         if (!dentro) return "";
         const fin = i === bs.length - 1 ? descartar : "";
-        return `<div class="bu entra${S.sinRed ? " sinred" : ""}" data-burbuja="${esc(b.id)}"><div class="cp">${dentro}${i === 0 ? red : ""}${fin}</div></div>`;
+        return `<div class="bu${A()}${S.sinRed ? " sinred" : ""}" data-burbuja="${esc(b.id)}"><div class="cp">${dentro}${i === 0 ? red : ""}${fin}</div></div>`;
       })
       .join("");
   }
@@ -174,7 +194,7 @@
          <h3>${esc(sig.titulo)}</h3>
          <span class="chip"><span class="ico k-${k}" style="width:18px;height:18px">${ICO[k].replace("<svg", '<svg style="width:10px;height:10px"')}</span><span>${esc(sig.cliente)}</span></span>
          <div class="cuenta"><span class="grande">${esc(c.grande)}</span><small>${esc(c.texto)}</small></div>
-         <div class="acc">${cerrable(sig) ? `<button class="btn p" data-cerrar="${esc(sig.id)}" ${S.cerrando.has(sig.id) ? "disabled" : ""}>Marcar hecha</button>` : ""}<button class="btn s" data-abrir="${esc(sig.ruta)}">Abrir en ATLAS</button></div>`
+         <div class="acc">${cerrable(sig) ? (S.hechas.has(sig.id) ? `<button class="btn p hecho" disabled>✓ Hecha</button>` : `<button class="btn p" data-cerrar="${esc(sig.id)}">Marcar hecha</button>`) : ""}<button class="btn s" data-abrir="${esc(sig.ruta)}">Abrir en ATLAS</button></div>`
       : `<span class="et">Al día</span><h3>No tienes tareas abiertas.</h3>`;
     const tabs = ids
       .map((id) => {
@@ -189,7 +209,7 @@
             const m = x.fecha === hoyDia() ? minutosHasta(x.fecha, x.hora) : null;
             const urge = x.grupo === "atrasada" || x.grupo === "mes_anterior" || (m !== null && m <= 60);
             const cuando = x.hora && x.fecha === hoyDia() ? x.hora : x.grupo === "hoy" ? "Hoy" : x.fecha ? fechaCorta(x.fecha) : "";
-            return `<div class="li">${cerrable(x) ? `<button class="chk" data-cerrar="${esc(x.id)}" aria-label="Marcar hecha" ${S.cerrando.has(x.id) ? "disabled" : ""}></button>` : `<span class="ico k-contenido" style="width:22px;height:22px">${ICO.contenido.replace("<svg", '<svg style="width:11px;height:11px"')}</span>`}<div class="tx" data-abrir="${esc(x.ruta)}"><div class="tt2">${esc(x.titulo)}</div><div class="sub">${esc(x.cliente)}${x.tipo === "agenda" ? " · Agenda" : ""}</div></div><span class="m${urge ? " urge" : ""}">${esc(cuando)}</span></div>`;
+            return `<div class="li${S.hechas.has(x.id) ? " hecha" : ""}" data-fila="${esc(x.id)}">${cerrable(x) ? `<button class="chk" data-cerrar="${esc(x.id)}" aria-label="Marcar hecha"></button>` : `<span class="ico k-contenido" style="width:22px;height:22px">${ICO.contenido.replace("<svg", '<svg style="width:11px;height:11px"')}</span>`}<div class="tx" data-abrir="${esc(x.ruta)}"><div class="tt2">${esc(x.titulo)}</div><div class="sub">${esc(x.cliente)}${x.tipo === "agenda" ? " · Agenda" : ""}</div></div><span class="m${urge ? " urge" : ""}">${esc(cuando)}</span></div>`;
           }).join("")
         : '<div class="vacio">Nada pendiente por ahora.</div>';
     } else {
@@ -205,14 +225,17 @@
         : "";
     const sil = silenciada() ? ` · silenciada hasta las ${new Date(silencioHasta).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}` : "";
     const chat = e.persona?.cargo === "director" ? `<button class="btn s" data-chat title="Ctrl + Shift + Espacio">${ICO.chat}Pregúntale a ATLAS</button>` : "";
-    return `<div class="bu entra panel"><div class="foco">${foco}</div><div class="lado"><div class="tabs" role="tablist">${tabs}</div><div class="lista">${lista}</div><div class="pie">${estadoPie}${sil}${chat}</div></div></div>`;
+    // Cambió lo más urgente (se cerró el de arriba): solo el foco se funde, el panel no se mueve.
+    const cambiaFoco = !animar && focoPintado !== undefined && focoPintado !== (sig?.id ?? null);
+    focoPintado = sig?.id ?? null;
+    return `<div class="bu${A()} panel"><div class="foco${cambiaFoco ? " cambia" : ""}">${foco}</div><div class="lado"><div class="tabs" role="tablist">${tabs}</div><div class="lista">${lista}</div><div class="pie">${estadoPie}${sil}${chat}</div></div></div>`;
   }
 
   function panelConectar() {
     if (!S.codigo) {
-      return `<div class="bu entra con"><h3>Conectar con ATLAS</h3><p>La isla te muestra tus tareas y lo que espera tu aprobación. Para eso, conecta esta computadora a tu usuario de ATLAS.</p><div class="acc"><button class="btn p" data-accion="pedir">Conectar</button></div></div>`;
+      return `<div class="bu${A()} con"><h3>Conectar con ATLAS</h3><p>La isla te muestra tus tareas y lo que espera tu aprobación. Para eso, conecta esta computadora a tu usuario de ATLAS.</p><div class="acc"><button class="btn p" data-accion="pedir">Conectar</button></div></div>`;
     }
-    return `<div class="bu entra con"><h3>Tu código</h3><p>Se abrió ATLAS. Inicia sesión, escribe este código si te lo pide y pulsa <b>Aprobar</b>.</p><div class="codigo">${esc(S.codigo.codigo)}</div><div class="acc"><button class="btn s" data-accion="abrir-conectar">Abrir ATLAS otra vez</button><button class="btn s" data-accion="pedir">Pedir otro código</button></div></div>`;
+    return `<div class="bu${A()} con"><h3>Tu código</h3><p>Se abrió ATLAS. Inicia sesión, escribe este código si te lo pide y pulsa <b>Aprobar</b>.</p><div class="codigo">${esc(S.codigo.codigo)}</div><div class="acc"><button class="btn s" data-accion="abrir-conectar">Abrir ATLAS otra vez</button><button class="btn s" data-accion="pedir">Pedir otro código</button></div></div>`;
   }
 
   // ── Mostrar y esconder ──
@@ -346,11 +369,36 @@
     pintar();
   }
 
+  /** Marca en su sitio (sin repintar el panel) la fila y el botón de una tarea que se cierra. */
+  function marcarEnPantalla(id, hecha) {
+    for (const li of el.querySelectorAll(`[data-fila="${CSS.escape(id)}"]`)) li.classList.toggle("hecha", hecha);
+    const b = el.querySelector(`.foco [data-cerrar="${CSS.escape(id)}"]`);
+    if (b && hecha) { b.disabled = true; b.classList.add("hecho"); b.textContent = "✓ Hecha"; }
+    ultimoHtml = ""; // la pantalla ya no es la del último dibujo: el próximo repinta sí o sí
+  }
+  /** Pliega la fila (alto, márgenes y opacidad a 0) para que las de abajo suban deslizándose. */
+  async function plegar(id) {
+    const filas = [...el.querySelectorAll(`[data-fila="${CSS.escape(id)}"]`)];
+    // Desde que empieza a plegarse, la de abajo ya va subiendo bajo el ratón.
+    escudoHasta = Date.now() + 280 + 800;
+    for (const li of filas) {
+      li.style.height = `${li.offsetHeight}px`;
+      li.classList.add("sale");
+    }
+    void el.offsetHeight; // fija el alto de partida antes de animar
+    for (const li of filas) {
+      li.style.height = "0px";
+    }
+    if (filas.length) await pausa(280);
+  }
+
   async function cerrar(id) {
     const t = tareas().find((x) => x.id === id);
-    if (!t || S.cerrando.has(id)) return;
-    S.cerrando.add(id);
-    pintar();
+    if (!t || S.hechas.has(id) || Date.now() < escudoHasta) return;
+    S.hechas.add(id);
+    marcarEnPantalla(id, true);
+    const inicio = Date.now();
+    let cerrada = false;
     const cambio = t.tipo === "agenda"
       ? { id: crypto.randomUUID(), tipo: "cerrar_agenda", itemId: t.id }
       : { id: crypto.randomUUID(), tipo: "cerrar_tarea", tareaId: t.id };
@@ -358,16 +406,22 @@
       const r = await invoke("api_post", { ruta: "/api/isla/sincronizar", cuerpo: { cambios: [cambio] } });
       const res = r?.resultados?.[0];
       if (res?.estado === "ok" || res?.estado === "ya_estaba") {
+        cerrada = true;
+        // Que el ✓ se alcance a ver aunque ATLAS conteste al instante.
+        await pausa(Math.max(0, 450 - (Date.now() - inicio)));
+        await plegar(id);
         S.estado.tareas = tareas().filter((x) => x.id !== id);
         setTimeout(cargar, 1500); // una tarjeta que se repite vuelve con su próxima fecha
       } else {
         aviso(res?.motivo ?? "No se pudo cerrar.");
       }
     } catch (err) {
+      S.hechas.delete(id);
       if (String(err) === "desconectada") return desconectada();
       aviso("Sin conexión: no se pudo cerrar. Inténtalo cuando vuelva el internet.");
     } finally {
-      S.cerrando.delete(id);
+      S.hechas.delete(id);
+      if (!cerrada) marcarEnPantalla(id, false);
       pintar();
     }
   }

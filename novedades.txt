@@ -1,1 +1,1 @@
-Habla con Laura desde el D21 Lienzo: pestaña «Laura» en el panel ATLAS, con texto, notas de voz, imágenes de referencia y la selección; trabaja en vivo sobre tu documento, cada paso queda en el Historial y se sube a la ficha de ATLAS.
+La isla es fluida al marcar tareas: el ✓ sale al instante, la tarea se tacha y se pliega suave sin que el panel parpadee, y un segundo clic ya no cierra por error la tarea de abajo.
