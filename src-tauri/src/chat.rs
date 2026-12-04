@@ -2,9 +2,9 @@
 //!
 //! El Director le escribe a Laura desde el panel ATLAS del Lienzo: texto, notas de voz (se
 //! transcriben con Groq, ver `voz.rs`), imágenes, PDF, enlaces y «usar la selección». Laura trabaja
-//! EN VIVO sobre el documento abierto: Claude Code corre con un solo conector, `photocraft-cli mcp`
-//! del Lienzo, que entra a la ventana abierta (el Lienzo enciende el permiso de agentes al usar el
-//! chat). Cada cambio queda en el Historial del documento; «Deshacer todo» lo hace el Lienzo
+//! EN VIVO sobre el documento abierto: Claude Code corre con un solo conector, `photocraft-cli mcp
+//! --bridge` del Lienzo, que entra a la ventana abierta: el Lienzo enciende el permiso de agentes al
+//! usar el chat y publica su puerto y su llave en `PhotoCraftData\agent-connection.json`. Cada cambio queda en el Historial del documento; «Deshacer todo» lo hace el Lienzo
 //! volviendo a la instantánea «Antes de Laura» que toma antes de cada mensaje.
 //!
 //! Cada conversación: `%LOCALAPPDATA%\D21\Lienzo\chats\<id>\`
@@ -438,7 +438,15 @@ fn turno(id: String, doc: Value, ficha: Value) {
     let Some(cli) = laura::base().map(|b| b.join("photocraft-cli.exe")).filter(|p| p.is_file()) else {
         return fin(None, Some("No encontré el photocraft-cli del D21 Lienzo. Actualiza el Lienzo desde el launcher.".into()), 0);
     };
-    let mcp = json!({ "mcpServers": { "lienzo": { "type": "stdio", "command": cli, "args": ["mcp", "--when-closed", "error"] } } });
+    // Puente explícito a la ventana abierta: el modo «búscala solo» del CLI caía en headless en las
+    // pruebas del 2026-12-04; con --bridge y la llave que publica el Lienzo sí entra.
+    let (puerto, llave) = match conexion_del_lienzo() {
+        Ok(c) => c,
+        Err(m) => return fin(None, Some(m), 0),
+    };
+    let mcp = json!({ "mcpServers": { "lienzo": { "type": "stdio", "command": cli, "args": [
+        "mcp", "--bridge", format!("127.0.0.1:{puerto}"), "--control-token-file", llave
+    ] } } });
     if std::fs::write(carpeta.join("mcp.json"), mcp.to_string()).is_err() {
         return fin(None, Some("No pude preparar el conector del Lienzo.".into()), 0);
     }
@@ -522,6 +530,22 @@ fn turno(id: String, doc: Value, ficha: Value) {
         Some((t, true)) => fin(None, Some(format!("Laura no pudo terminar: {}", t.chars().take(300).collect::<String>())), pasos),
         None => fin(None, Some("Laura se detuvo sin responder.".into()), pasos),
     }
+}
+
+/// Puerto y archivo de llave que publica el Lienzo abierto con el permiso de agentes encendido
+/// (`PhotoCraftData\agent-connection.json`).
+pub(crate) fn conexion_del_lienzo() -> Result<(u16, String), String> {
+    let no = "El D21 Lienzo tiene que estar abierto para que Laura trabaje en tu documento. Ábrelo y vuelve a enviar.";
+    let f = laura::base().ok_or(no)?.join("PhotoCraftData").join("agent-connection.json");
+    let txt = std::fs::read_to_string(f).map_err(|_| no.to_string())?;
+    leer_conexion(&txt).ok_or_else(|| no.to_string())
+}
+
+pub(crate) fn leer_conexion(txt: &str) -> Option<(u16, String)> {
+    let v: Value = serde_json::from_str(txt.trim_start_matches('\u{feff}')).ok()?;
+    let puerto = v.get("port")?.as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0)?;
+    let llave = v.get("tokenFile")?.as_str()?.to_string();
+    Path::new(&llave).is_file().then_some((puerto, llave))
 }
 
 /// Detiene el turno en curso (lo que ya cambió queda en el Historial).
@@ -666,6 +690,20 @@ mod pruebas {
         assert_eq!(tipo_de("b.webp"), "imagen");
         assert_eq!(tipo_de("c.m4a"), "audio");
         assert_eq!(tipo_de("d.docx"), "archivo");
+    }
+
+    #[test]
+    fn la_conexion_del_lienzo_pide_puerto_y_llave_existente() {
+        let llave = std::env::temp_dir().join(format!("llave-prueba-{}", laura::ahora()));
+        std::fs::write(&llave, b"x").unwrap();
+        let ruta = llave.to_string_lossy().to_string();
+        let ok = json!({"version": 1, "pid": 1, "port": 54061, "tokenFile": ruta}).to_string();
+        assert_eq!(leer_conexion(&ok).map(|c| c.1), Some(ruta.clone()));
+        assert!(leer_conexion(&json!({"port": 0, "tokenFile": ruta}).to_string()).is_none());
+        let sin_llave = json!({"port": 5, "tokenFile": llave.with_extension("no").to_string_lossy()});
+        assert!(leer_conexion(&sin_llave.to_string()).is_none());
+        assert!(leer_conexion("no es json").is_none());
+        let _ = std::fs::remove_file(llave);
     }
 
     #[test]
