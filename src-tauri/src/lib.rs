@@ -14,7 +14,9 @@ mod api;
 mod canal;
 mod clave;
 mod pantalla;
+mod chat;
 mod laura;
+mod voz;
 mod lienzo;
 mod programas;
 mod ventanas;
@@ -321,6 +323,7 @@ pub fn run() {
             bandeja.build(app)?;
 
             // El canal privado con el D21 Lienzo (fichas de ATLAS sin darle la clave).
+            voz::migrar_llave();
             canal::abrir();
             pantalla::vigilar(handle.clone());
             actualizar::revisar_al_arrancar(handle);

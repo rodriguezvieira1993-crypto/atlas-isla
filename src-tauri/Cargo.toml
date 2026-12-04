@@ -21,7 +21,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart"] }
 keyring = { version = "3", features = ["windows-native"] }
 # D21 Lienzo: bajar, comprobar (sha256 + firma de D21) y descomprimir
 zip = { version = "2", default-features = false, features = ["deflate"] }
@@ -31,6 +31,8 @@ base64 = "0.22"
 # Canal privado con el D21 Lienzo (127.0.0.1 + llave)
 tiny_http = "0.12"
 getrandom = "0.2"
+# Notas de voz para Laura (micrófono)
+cpal = "0.15"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = ["Win32_UI_Shell"] }

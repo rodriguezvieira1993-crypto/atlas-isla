@@ -71,11 +71,11 @@ fn lista() -> &'static Mutex<Vec<Trabajo>> {
     L.get_or_init(|| Mutex::new(cargar()))
 }
 
-fn ahora() -> u64 {
+pub(crate) fn ahora() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn base() -> Option<PathBuf> {
+pub(crate) fn base() -> Option<PathBuf> {
     let l = std::env::var("LOCALAPPDATA").ok()?;
     Some(PathBuf::from(l).join("D21").join("Lienzo"))
 }
@@ -167,7 +167,7 @@ fn leer_resultado(t: &mut Trabajo) -> bool {
     true
 }
 
-fn es_imagen(n: &str) -> bool {
+pub(crate) fn es_imagen(n: &str) -> bool {
     let n = n.to_ascii_lowercase();
     n.ends_with(".png") || n.ends_with(".jpg") || n.ends_with(".jpeg")
 }
@@ -177,7 +177,7 @@ fn mime_de(n: &str) -> &'static str {
 }
 
 /// Lo último que dijo Claude Code (el evento `result` de stream-json), para explicar un error.
-fn motivo_del_log(carpeta: &str) -> Option<String> {
+pub(crate) fn motivo_del_log(carpeta: &str) -> Option<String> {
     let txt = std::fs::read_to_string(Path::new(carpeta).join("laura.log")).ok()?;
     txt.lines().rev().find_map(|l| {
         let v: Value = serde_json::from_str(l).ok()?;
@@ -223,7 +223,7 @@ pub fn claude_exe() -> Option<PathBuf> {
     candidatas.into_iter().max_by_key(|(m, _)| *m).map(|(_, p)| p)
 }
 
-fn carpeta_laura() -> Option<PathBuf> {
+pub(crate) fn carpeta_laura() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("D21_LAURA_DIR").map(PathBuf::from).filter(|p| p.is_dir()) {
         return Some(p);
     }
@@ -235,7 +235,7 @@ fn carpeta_laura() -> Option<PathBuf> {
     p.is_dir().then_some(p)
 }
 
-fn tiene_agente_laura() -> bool {
+pub(crate) fn tiene_agente_laura() -> bool {
     std::env::var_os("USERPROFILE")
         .map(|u| PathBuf::from(u).join(".claude").join("agents").join("laura.md").is_file())
         .unwrap_or(false)
@@ -487,17 +487,22 @@ pub fn cancelar(id: &str) -> Result<(), String> {
         guardar(&v);
     }
     if let Some(p) = pid {
-        let mut k = Command::new("taskkill");
-        k.args(["/PID", &p.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            k.creation_flags(0x0800_0000);
-        }
-        let _ = k.status();
+        matar_arbol(p);
     }
     repartir();
     Ok(())
+}
+
+/// Mata un proceso con todo lo que arrancó (scripts, PhotoCraft sin ventana, el conector).
+pub(crate) fn matar_arbol(pid: u32) {
+    let mut k = Command::new("taskkill");
+    k.args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        k.creation_flags(0x0800_0000);
+    }
+    let _ = k.status();
 }
 
 /// Quita de la lista un trabajo terminado (la carpeta con la pieza se queda).
@@ -565,7 +570,7 @@ pub fn subir(id: &str, nota: String) -> Result<(), String> {
     Ok(())
 }
 
-async fn subir_ahora(ficha: &str, archivos: &[String], nota: &str) -> Result<(), String> {
+pub(crate) async fn subir_ahora(ficha: &str, archivos: &[String], nota: &str) -> Result<(), String> {
     let explicar = |e: String| match e.as_str() {
         "desconectada" => "El D21 Launcher no está conectado a ATLAS.".to_string(),
         "sin_red" => "Sin conexión con ATLAS.".to_string(),
