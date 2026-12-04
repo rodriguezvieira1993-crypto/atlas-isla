@@ -1,1 +1,1 @@
-Laura en el D21 Lienzo: elige fichas y pulsa «Ejecutar con Laura»; arma cada pieza por capas (hasta 5 a la vez), la abre al terminar y la sube a la ficha de ATLAS.
+Las descargas de ATLAS avisan: «Descargado: <archivo>» con «Mostrar en la carpeta» (o si falló), así no se baja dos veces.
