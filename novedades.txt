@@ -1,1 +1,1 @@
-Las descargas de ATLAS avisan: «Descargado: <archivo>» con «Mostrar en la carpeta» (o si falló), así no se baja dos veces.
+Habla con Laura desde el D21 Lienzo: pestaña «Laura» en el panel ATLAS, con texto, notas de voz, imágenes de referencia y la selección; trabaja en vivo sobre tu documento, cada paso queda en el Historial y se sube a la ficha de ATLAS.
