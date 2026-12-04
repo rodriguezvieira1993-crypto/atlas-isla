@@ -17,8 +17,12 @@
 //!   POST /v1/laura          {fichas}  → pone las fichas en cola para Laura
 //!   POST /v1/laura/max      {max}     → cuántas hace a la vez (1 a 5)
 //!   POST /v1/laura/<id>/cancelar · /quitar · /carpeta · /subir {nota}
+//!   POST /v1/chat            {chat?, documento, texto, adjuntos, seleccion, ficha?} → manda un mensaje a Laura
+//!   GET  /v1/chat/<id>                → la conversación (ver `chat.rs`)
+//!   POST /v1/chat/<id>/detener · /subir {ficha, nota, archivo}
+//!   GET  /v1/voz · POST /v1/voz/grabar · /parar · /cancelar   → notas de voz (ver `voz.rs`)
 
-use crate::{api, clave, laura};
+use crate::{api, chat, clave, laura, voz};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -90,11 +94,54 @@ fn atender_laura(metodo: &str, resto: &str, cuerpo: &Value) -> (u16, Value) {
     }
 }
 
+fn respuesta(r: Result<Value, String>, error: &str) -> (u16, Value) {
+    match r {
+        Ok(v) => (200, v),
+        Err(e) => (409, json!({ "error": error, "mensaje": e })),
+    }
+}
+
+/// Las rutas del chat: `/v1/chat` y `/v1/chat/<id>[/<acción>]`.
+fn atender_chat(metodo: &str, resto: &str, cuerpo: &Value) -> (u16, Value) {
+    let partes: Vec<&str> = resto.split('/').filter(|p| !p.is_empty()).collect();
+    match (metodo, partes.as_slice()) {
+        ("POST", []) => respuesta(chat::enviar(cuerpo), "chat"),
+        ("GET", [id]) => respuesta(chat::estado(id), "chat"),
+        ("POST", [id, "detener"]) => respuesta(chat::detener(id), "chat"),
+        ("POST", [id, "subir"]) => respuesta(chat::subir(id, cuerpo), "chat"),
+        _ => (404, json!({ "error": "no_existe" })),
+    }
+}
+
+/// Las rutas de las notas de voz.
+fn atender_voz(metodo: &str, resto: &str) -> (u16, Value) {
+    match (metodo, resto.trim_matches('/')) {
+        ("GET", "") => (200, voz::estado()),
+        ("POST", "grabar") => respuesta(voz::grabar(), "voz"),
+        ("POST", "parar") => respuesta(voz::parar(), "voz"),
+        ("POST", "cancelar") => {
+            voz::cancelar();
+            (200, voz::estado())
+        }
+        _ => (404, json!({ "error": "no_existe" })),
+    }
+}
+
 /// Lo que responde cada ruta: (estado HTTP, cuerpo).
 async fn atender(metodo: &str, ruta: &str, cuerpo: &Value) -> (u16, Value) {
     if let Some(resto) = ruta.strip_prefix("/v1/laura") {
         if resto.is_empty() || resto.starts_with('/') {
             return atender_laura(metodo, resto, cuerpo);
+        }
+    }
+    if let Some(resto) = ruta.strip_prefix("/v1/chat") {
+        if resto.is_empty() || resto.starts_with('/') {
+            return atender_chat(metodo, resto, cuerpo);
+        }
+    }
+    if let Some(resto) = ruta.strip_prefix("/v1/voz") {
+        if resto.is_empty() || resto.starts_with('/') {
+            return atender_voz(metodo, resto);
         }
     }
     match (metodo, ruta) {
