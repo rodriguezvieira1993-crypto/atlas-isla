@@ -1,1 +1,1 @@
-La isla es fluida al marcar tareas: el ✓ sale al instante, la tarea se tacha y se pliega suave sin que el panel parpadee, y un segundo clic ya no cierra por error la tarea de abajo.
+PhotoCraft ya no sale en la lista: su lugar lo ocupa el D21 Lienzo, que es el mismo programa con tus pendientes de ATLAS y Laura adentro. El PhotoCraft que tengas instalado sigue en tu computadora.

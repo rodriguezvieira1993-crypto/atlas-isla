@@ -16,17 +16,16 @@
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/>',
     sin: '<path d="M1 1l22 22M16.7 11.1A10.9 10.9 0 0 1 19 12.6M5 12.6a10.9 10.9 0 0 1 5.2-2.5M8.5 16.1a5 5 0 0 1 7 0M12 20h.01"/>',
     lienzo: '<rect x="3" y="3" width="18" height="13" rx="1.5"/><path d="M12 16v5M8 21l4-5 4 5"/><path d="M7 12l3-3 2 2 3-4 2 3"/>',
-    PhotoCraft: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
     VectorCraft: '<path d="M12 19l7-7 3 3-7 7z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z"/><circle cx="11" cy="11" r="2"/>',
     LightCraft: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     FilmCraft: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 9h5M2 15h5M17 9h5M17 15h5"/>',
     EffectCraft: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
     FigCraft: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>',
   };
-  const DESC = { PhotoCraft: "Como Photoshop", VectorCraft: "Como Illustrator", LightCraft: "Como Lightroom", FilmCraft: "Como Premiere", EffectCraft: "Como After Effects", FigCraft: "Como Figma" };
+  const DESC = { VectorCraft: "Como Illustrator", LightCraft: "Como Lightroom", FilmCraft: "Como Premiere", EffectCraft: "Como After Effects", FigCraft: "Como Figma" };
   const AZUL = {
     atlas: "linear-gradient(135deg,#2e4ed7,#081ea5)", isla: "linear-gradient(135deg,#567fe9,#1836c4)", chat: "linear-gradient(135deg,#253784,#0a1238)", sin: "linear-gradient(135deg,#516c9f,#1c2d69)",
-    lienzo: "linear-gradient(135deg,#2e4ed7,#0b2a8a)", PhotoCraft: "linear-gradient(135deg,#2279f8,#0b3a9c)", VectorCraft: "linear-gradient(135deg,#6b9afc,#2e4ed7)", LightCraft: "linear-gradient(135deg,#8fb2fa,#3157a1)",
+    lienzo: "linear-gradient(135deg,#2e4ed7,#0b2a8a)", VectorCraft: "linear-gradient(135deg,#6b9afc,#2e4ed7)", LightCraft: "linear-gradient(135deg,#8fb2fa,#3157a1)",
     FilmCraft: "linear-gradient(135deg,#314394,#121f5c)", EffectCraft: "linear-gradient(135deg,#4271b2,#1c2d69)", FigCraft: "linear-gradient(135deg,#2f76b7,#0f2d66)",
   };
   const CARGOS = { director: "Director", pm: "PM", asesor_comercial: "Asesora comercial", creador_contenido: "Creador de contenido", disenador: "Diseñador", filmaker: "Filmaker", fotografo: "Fotógrafo", trafficker: "Trafficker" };
@@ -54,7 +53,6 @@
   // Solo programas (decisión 2026-12-02): ATLAS —que trae la isla y el chat por dentro— y los de
   // diseño. Nada de «Todo D21», la isla o el chat como destacados sueltos.
   const DESC_LARGA = {
-    PhotoCraft: "Fotos y piezas por capas: posts, anuncios y retoque, como en Photoshop.",
     VectorCraft: "Logos, íconos y formas en vector, como en Illustrator.",
     LightCraft: "Revelado y color de fotos, como en Lightroom.",
     FilmCraft: "Edición de video y reels, como en Premiere.",
@@ -80,7 +78,7 @@
     const l = lienzoInfo();
     const lz = l ? [{
       etq: "PROGRAMA DE DISEÑO · D21", t: "D21 Lienzo", id: "lienzo",
-      d: "Nuestra copia de PhotoCraft, al día cada domingo. Pronto con tus pendientes y Laura adentro.",
+      d: "Fotos y piezas por capas como en Photoshop, con tus pendientes de ATLAS y Laura adentro. Se pone al día cada domingo.",
       btn: l.btn, accion: l.accion, sub: l.sub,
     }] : [];
     return [atlas, ...lz, ...diseno];
@@ -119,7 +117,7 @@
     ];
     const laura = programas.map((p) => ({ id: p.nombre, n: p.nombre, s: DESC[p.nombre], accion: p.instalado ? "abrir:" + p.nombre : "instalar:" + p.nombre, est: p.instalado ? (p.version ? "v" + p.version : "Instalado") : "Instalar", apagada: !p.instalado }));
     const l = lienzoInfo();
-    const lz = l ? [{ id: "lienzo", n: "D21 Lienzo", s: "PhotoCraft de D21", accion: l.accion, est: l.est, apagada: l.apagada }] : [];
+    const lz = l ? [{ id: "lienzo", n: "D21 Lienzo", s: "Como Photoshop, con Laura", accion: l.accion, est: l.est, apagada: l.apagada }] : [];
     const todas = [...propias, ...lz, ...laura];
     $("cuenta").textContent = `${todas.length} programas`;
     $("apps").innerHTML = todas.map((a) => `<button class="tile${a.apagada ? " apagada" : ""}" style="background:${AZUL[a.id]}" data-accion="${esc(a.accion)}">${a.est ? `<span class="est">${esc(a.est)}</span>` : ""}<span class="gl"><svg viewBox="0 0 24 24">${G[a.id]}</svg></span><b>${esc(a.n)}<small>${esc(a.s)}</small></b></button>`).join("");

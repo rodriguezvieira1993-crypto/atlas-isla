@@ -11,8 +11,8 @@ use tauri::{AppHandle, Window};
 use tauri_plugin_opener::OpenerExt;
 
 /// (nombre visible, ejecutable, repositorio oficial)
-const PROGRAMAS: [(&str, &str, &str); 6] = [
-    ("PhotoCraft", "photocraft.exe", "photocraft"),
+/// PhotoCraft no va: lo reemplaza el D21 Lienzo, nuestra copia (ver `lienzo.rs`; decisión 2026-12-04).
+const PROGRAMAS: [(&str, &str, &str); 5] = [
     ("VectorCraft", "vectorcraft.exe", "vectorcraft"),
     ("LightCraft", "lightcraft.exe", "lightcraft"),
     ("FilmCraft", "filmcraft.exe", "filmcraft"),
@@ -61,7 +61,7 @@ fn ubicar(exe: &str) -> Option<PathBuf> {
     raices().iter().find_map(|r| buscar(r, exe, 0))
 }
 
-/// La versión sale del nombre de la carpeta (`PhotoCraft-0.15.1`), si lo trae.
+/// La versión sale del nombre de la carpeta (`VectorCraft-0.9.1`), si lo trae.
 fn version_de(p: &Path) -> Option<String> {
     p.ancestors().find_map(|a| {
         let n = a.file_name()?.to_string_lossy().to_string();
