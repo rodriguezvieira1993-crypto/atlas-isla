@@ -14,7 +14,7 @@
 //! «Subir a la ficha de ATLAS» lo pide el Director pieza por pieza: los entregables (PNG/JPG) van a
 //! la versión en curso del arte en Drive y la ficha pasa a revisión de arte del PM.
 
-use crate::api;
+use crate::{api, referencias};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -247,7 +247,7 @@ fn texto(f: &Value, k: &str) -> String {
     f.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string()
 }
 
-pub fn encargo(ficha: &Value, carpeta: &str) -> String {
+pub fn encargo(ficha: &Value, carpeta: &str, refs: &[referencias::ParaLaura], fuera: &[String]) -> String {
     let mut s = String::new();
     s.push_str("Eres Laura. Este es un encargo del D21 Lienzo: Alejandro eligió esta ficha de ATLAS en el panel y \
 pulsó «Ejecutar con Laura». No está mirando este chat: trabajas sola, de principio a fin, sin hacerle preguntas.\n\n");
@@ -277,6 +277,19 @@ pulsó «Ejecutar con Laura». No está mirando este chat: trabajas sola, de pri
         let url = if marca.starts_with("https://") { marca } else { format!("https://drive.google.com/drive/folders/{marca}") };
         s.push_str(&format!("- Carpeta «01 Marca» del cliente en Drive: {url}\n"));
     }
+    if !refs.is_empty() || !fuera.is_empty() {
+        s.push_str("\nREFERENCIAS DE LA FICHA (de ATLAS)\n");
+        for r in refs {
+            s.push_str(&format!("- {} · {} → ya está en {}\n", r.nombre, referencias::origen_legible(&r.origen), r.archivo));
+        }
+        for f in fuera {
+            s.push_str(&format!("- {f}\n"));
+        }
+        s.push_str(
+            "Mira cada imagen ANTES de diseñar: lo que subió el equipo y lo adjuntado en la revisión son material \
+de trabajo (producto real, estructura o estilo a seguir); el ejemplo de IA solo orienta la idea.\n",
+        );
+    }
     s.push_str(&format!(
         "\nCARPETA DE ESTE TRABAJO: {carpeta}\nTodo lo que hagas (script, insumos, PSD, PNG, notas) va aquí. \
 El encargo completo está en encargo.json.\n\n"
@@ -285,6 +298,8 @@ El encargo completo está en encargo.json.\n\n"
 1. Sigue tu proceso y tu doctrina como siempre: lee la ficha de marca del cliente en tu carpeta marcas/ \
 (si no existe, la de Drive) y lo que tu README marca para este tipo de pieza. Si falta material (logo, fotos), \
 usa lo que haya; si no hay, sigue con un marcador de posición declarado y dilo en las notas.\n\
+   Si el brief o la indicación traen enlaces (Pinterest, una web, Drive), bájalos también a referencia/ y míralos. \
+En las notas di qué referencias usaste y cuáles no (y por qué: licencia, no se pudo bajar…).\n\
 2. PhotoCraft: usa el del D21 Lienzo. La variable PHOTOCRAFT_CLI ya apunta a su photocraft-cli.exe y tu \
 herramientas/pc.py la respeta. NO abras ventanas de PhotoCraft (nada de photocraft.exe): el D21 Lienzo abre \
 la pieza solo cuando termines.\n\
@@ -425,9 +440,12 @@ fn correr(id: String, carpeta: String, ficha: Value) {
     let Ok(log) = std::fs::File::create(Path::new(&carpeta).join("laura.log")) else {
         return fallo("No pude escribir en la carpeta del trabajo.".into());
     };
+    // Las referencias de la ficha, bajadas antes de que Laura empiece (nunca frena el trabajo).
+    con(&id, |t| t.paso = "Bajando las referencias de la ficha".into());
+    let (refs, fuera) = referencias::para_laura(&ficha, Path::new(&carpeta));
     let mut cmd = Command::new(claude);
     cmd.arg("-p")
-        .arg(encargo(&ficha, &carpeta))
+        .arg(encargo(&ficha, &carpeta, &refs, &fuera))
         .args(["--agent", "laura", "--permission-mode", "auto", "--output-format", "stream-json", "--verbose"])
         .arg("--add-dir")
         .arg(&carpeta)
@@ -633,7 +651,7 @@ mod pruebas {
             "id": "abc", "titulo": "Lunes en Patrones", "cliente": "Patrones", "detalle": "Historia · Instagram",
             "copy": "Hoy toca", "nota_pm": "", "vuelta": 2, "marca": "XYZ"
         });
-        let e = encargo(&f, r"C:\t\1");
+        let e = encargo(&f, r"C:\t\1", &[], &[]);
         assert!(e.contains("- Título de la pieza: Lunes en Patrones"));
         assert!(e.contains("- Copy (el texto que va en el arte): Hoy toca"));
         assert!(!e.contains("Devolución del PM"), "lo vacío no va");
@@ -642,6 +660,20 @@ mod pruebas {
         assert!(e.contains(r"CARPETA DE ESTE TRABAJO: C:\t\1"));
         assert!(e.contains("resultado.json"));
         assert!(e.contains("NO abras ventanas"));
+    }
+
+    #[test]
+    fn el_encargo_nombra_las_referencias_bajadas() {
+        let f = json!({ "id": "abc", "titulo": "M-TRAC CUV", "cliente": "Neumáticos PR" });
+        let refs = [referencias::ParaLaura { origen: "equipo".into(), nombre: "goma.png".into(), archivo: "referencia/01-goma.png".into() }];
+        let fuera = ["«video.mp4» (material asignado a la pieza): no es una imagen, está en ATLAS.".to_string()];
+        let e = encargo(&f, r"C:\t\1", &refs, &fuera);
+        assert!(e.contains("REFERENCIAS DE LA FICHA"));
+        assert!(e.contains("goma.png · subida por el equipo en la tarjeta → ya está en referencia/01-goma.png"));
+        assert!(e.contains("video.mp4"));
+        assert!(e.contains("Si el brief o la indicación traen enlaces"));
+        let sin = encargo(&f, r"C:\t\1", &[], &[]);
+        assert!(!sin.contains("REFERENCIAS DE LA FICHA"), "sin referencias no hay sección");
     }
 
     #[test]

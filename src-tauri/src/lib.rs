@@ -20,6 +20,7 @@ mod laura;
 mod voz;
 mod lienzo;
 mod programas;
+mod referencias;
 mod ventanas;
 
 use std::sync::atomic::{AtomicBool, Ordering};

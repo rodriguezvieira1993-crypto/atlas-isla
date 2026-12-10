@@ -22,7 +22,7 @@
 //!   POST /v1/chat/<id>/detener · /subir {ficha, nota, archivo}
 //!   GET  /v1/voz · POST /v1/voz/grabar · /parar · /cancelar   → notas de voz (ver `voz.rs`)
 
-use crate::{api, chat, clave, laura, voz};
+use crate::{api, chat, clave, laura, referencias, voz};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -127,6 +127,15 @@ fn atender_voz(metodo: &str, resto: &str) -> (u16, Value) {
     }
 }
 
+/// Un error al hablar con ATLAS, dicho como lo entiende el Lienzo.
+fn error_atlas(e: String) -> (u16, Value) {
+    match e.as_str() {
+        "desconectada" => (401, json!({ "error": "desconectada", "mensaje": "Conecta el D21 Launcher a ATLAS." })),
+        "sin_red" => (503, json!({ "error": "sin_red", "mensaje": "Sin conexión con ATLAS." })),
+        _ => (502, json!({ "error": "atlas", "mensaje": e })),
+    }
+}
+
 /// Lo que responde cada ruta: (estado HTTP, cuerpo).
 async fn atender(metodo: &str, ruta: &str, cuerpo: &Value) -> (u16, Value) {
     if let Some(resto) = ruta.strip_prefix("/v1/laura") {
@@ -145,6 +154,26 @@ async fn atender(metodo: &str, ruta: &str, cuerpo: &Value) -> (u16, Value) {
         }
     }
     match (metodo, ruta) {
+        // Las referencias de una ficha (al desplegarla en el panel). POST con cuerpo: el canal no
+        // lee la dirección más allá de la ruta.
+        ("POST", "/v1/fichas/referencias") => {
+            let card = cuerpo.get("card").and_then(Value::as_str).unwrap_or("");
+            match referencias::lista(card).await {
+                Ok(v) if v.get("error").is_some() => (403, v),
+                Ok(v) => (200, v),
+                Err(e) => error_atlas(e),
+            }
+        }
+        // Un archivo de referencia (o su miniatura con `mini`): el launcher lo baja a su caché y
+        // le devuelve al Lienzo la ruta local.
+        ("POST", "/v1/fichas/referencias/archivo") => {
+            let txt = |k: &str| cuerpo.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+            let mini = cuerpo.get("mini").and_then(Value::as_u64).map(|m| m.min(1600) as u32);
+            match referencias::archivo(&txt("card"), &txt("id"), mini, &txt("nombre")).await {
+                Ok(f) => (200, json!({ "ruta": f.to_string_lossy() })),
+                Err(e) => error_atlas(e),
+            }
+        }
         ("GET", "/v1/hola") => (200, json!({ "launcher": VERSION, "conectada": clave::leer().is_some() })),
         ("GET", "/v1/fichas") => match api::pedido(reqwest::Method::GET, "/api/isla/fichas", None).await {
             Ok(v) if v.get("error").is_some() => (403, v),

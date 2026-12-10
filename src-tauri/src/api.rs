@@ -130,6 +130,49 @@ pub(crate) async fn pedido(metodo: reqwest::Method, ruta: &str, cuerpo: Option<V
     r.json().await.map_err(|_| "Respuesta inválida de ATLAS.".to_string())
 }
 
+/// Baja un ARCHIVO de ATLAS (no JSON): las referencias de una ficha. Devuelve los bytes y su tipo.
+/// `tope` = lo más que se acepta, en bytes: una referencia enorme no llena el disco.
+pub(crate) async fn bajar(ruta: &str, tope: u64) -> Result<(Vec<u8>, String), String> {
+    if !ruta_valida(ruta) {
+        return Err("Ruta no permitida.".into());
+    }
+    let Some(c) = clave::leer() else {
+        return Err("desconectada".into());
+    };
+    let r = cliente()
+        .get(format!("{BASE}{ruta}"))
+        .bearer_auth(c)
+        .header("x-isla-version", VERSION)
+        .timeout(Duration::from_secs(120))
+        .send()
+        .await
+        .map_err(|_| "sin_red".to_string())?;
+    let estado = r.status().as_u16();
+    if estado == 401 {
+        clave::borrar();
+        return Err("desconectada".into());
+    }
+    if !r.status().is_success() {
+        let m = r.text().await.unwrap_or_default();
+        let m = m.trim().chars().take(200).collect::<String>();
+        return Err(if m.is_empty() { format!("ATLAS respondió {estado}.") } else { m });
+    }
+    if r.content_length().is_some_and(|n| n > tope) {
+        return Err("El archivo es demasiado grande.".into());
+    }
+    let tipo = r
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let bytes = r.bytes().await.map_err(|_| "sin_red".to_string())?;
+    if bytes.len() as u64 > tope {
+        return Err("El archivo es demasiado grande.".into());
+    }
+    Ok((bytes.to_vec(), tipo))
+}
+
 #[tauri::command]
 pub async fn api_get(window: Window, ruta: String) -> Result<Value, String> {
     solo_local(&window)?;
