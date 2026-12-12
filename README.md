@@ -3,6 +3,7 @@
 Programa de escritorio de D21 (antes «ATLAS para Windows»; plan en `docs/plan-isla-escritorio.md` del repositorio de ATLAS).
 
 - **Launcher** (ventana de inicio, azules de D21): portada que rota, «Tus aplicaciones» (ATLAS, que trae la isla y el chat, y los programas de diseño de Laura), ajustes y aviso de versión nueva.
+  Qué programas ve cada cargo lo decide el Director en ATLAS (Admin › Isla de escritorio › «Programas del launcher»; llega en `programas` de `/api/isla/estado`). Sin conectar solo sale ATLAS.
 - **Chat «Pregúntale a ATLAS»** (solo el Director): ícono propio junto al reloj y atajo Ctrl+Shift+Espacio; abre `/isla/chat` como panel encima de la bandeja.
 
 - **Ventana de ATLAS**: la web de siempre, en su propia ventana. Cerrarla la esconde; el programa sigue en la bandeja.

@@ -1,1 +1,1 @@
-Las referencias de la ficha llegan al D21 Lienzo y a Laura: lo que subió el equipo, el ejemplo visual, lo adjuntado en la revisión y el material de la pieza, con miniatura en el panel. Laura las tiene en su carpeta antes de empezar.
+Cada cargo ve en el launcher solo sus programas: el Director los elige en ATLAS (Admin › Isla de escritorio › Programas del launcher). Sin conectar la computadora solo aparece ATLAS.

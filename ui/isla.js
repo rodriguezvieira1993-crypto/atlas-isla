@@ -344,7 +344,7 @@
       S.actualizado = new Date();
       compararYAvisar(antes, nuevo);
       invoke("activar_chat", { activo: nuevo.persona?.cargo === "director" }).catch(() => {});
-      guardar("resumen-isla", { nombre: nuevo.persona?.nombre, cargo: nuevo.persona?.cargo, tareas: nuevo.tareas?.length ?? 0, aprobaciones: nuevo.aprobaciones?.total ?? 0, a: Date.now() });
+      guardar("resumen-isla", { nombre: nuevo.persona?.nombre, cargo: nuevo.persona?.cargo, tareas: nuevo.tareas?.length ?? 0, aprobaciones: nuevo.aprobaciones?.total ?? 0, programas: Array.isArray(nuevo.programas) ? nuevo.programas : null, a: Date.now() });
     } catch (err) {
       cargando = false;
       if (String(err) === "desconectada") return desconectada();

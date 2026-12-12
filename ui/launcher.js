@@ -31,8 +31,16 @@
   const CARGOS = { director: "Director", pm: "PM", asesor_comercial: "Asesora comercial", creador_contenido: "Creador de contenido", disenador: "Diseñador", filmaker: "Filmaker", fotografo: "Fotógrafo", trafficker: "Trafficker" };
 
   let conectada = false;
-  let persona = null; // { nombre, cargo, tareas, aprobaciones }
+  let persona = null; // { nombre, cargo, tareas, aprobaciones, programas }
   let programas = [];
+  // Qué programas ve cada cargo lo decide el Director en ATLAS (Admin › Isla de escritorio) y llega
+  // en `programas` de /api/isla/estado. Sin conectar solo sale ATLAS: todavía no se sabe quién es.
+  // Si ATLAS no manda la lista (versión vieja), se muestran todos como antes.
+  function ve(id) {
+    if (!conectada) return false;
+    const p = persona?.programas;
+    return Array.isArray(p) ? p.includes(id.toLowerCase()) : true;
+  }
   // D21 Lienzo: nuestra copia de PhotoCraft (se publica sola los domingos; la instala el launcher).
   let lienzo = null; // { instalado: {version, etiqueta, fecha} | null, nueva: {version, etiqueta, fecha, tamano} | null }
   let lienzoPct = null; // descarga en curso (0-100) o null
@@ -68,7 +76,7 @@
       img: "img/atlas.jpg", contener: true, btn: "Abrir ATLAS", accion: "atlas",
       sub: r ? `${r.tareas} tareas · ${r.aprobaciones} por aprobar` : "Tu espacio de trabajo",
     };
-    const diseno = [...programas]
+    const diseno = programas.filter((p) => ve(p.nombre))
       .sort((a, b) => Number(b.instalado) - Number(a.instalado))
       .map((p) => ({
         etq: "PROGRAMA DE DISEÑO", t: p.nombre, d: DESC_LARGA[p.nombre] ?? DESC[p.nombre] ?? "", id: p.nombre,
@@ -76,7 +84,7 @@
         sub: p.instalado ? (p.version ? "Versión " + p.version : "Instalado") : "Sin instalar",
       }));
     const l = lienzoInfo();
-    const lz = l ? [{
+    const lz = l && ve("lienzo") ? [{
       etq: "PROGRAMA DE DISEÑO · D21", t: "D21 Lienzo", id: "lienzo",
       d: "Fotos y piezas por capas como en Photoshop, con tus pendientes de ATLAS y Laura adentro. Se pone al día cada domingo.",
       btn: l.btn, accion: l.accion, sub: l.sub,
@@ -115,11 +123,11 @@
     const propias = [
       { id: "atlas", n: "ATLAS", s: persona?.cargo === "director" ? "Con la isla y el chat" : "Con la isla de tareas", accion: "atlas" },
     ];
-    const laura = programas.map((p) => ({ id: p.nombre, n: p.nombre, s: DESC[p.nombre], accion: p.instalado ? "abrir:" + p.nombre : "instalar:" + p.nombre, est: p.instalado ? (p.version ? "v" + p.version : "Instalado") : "Instalar", apagada: !p.instalado }));
+    const laura = programas.filter((p) => ve(p.nombre)).map((p) => ({ id: p.nombre, n: p.nombre, s: DESC[p.nombre], accion: p.instalado ? "abrir:" + p.nombre : "instalar:" + p.nombre, est: p.instalado ? (p.version ? "v" + p.version : "Instalado") : "Instalar", apagada: !p.instalado }));
     const l = lienzoInfo();
-    const lz = l ? [{ id: "lienzo", n: "D21 Lienzo", s: "Como Photoshop, con Laura", accion: l.accion, est: l.est, apagada: l.apagada }] : [];
+    const lz = l && ve("lienzo") ? [{ id: "lienzo", n: "D21 Lienzo", s: "Como Photoshop, con Laura", accion: l.accion, est: l.est, apagada: l.apagada }] : [];
     const todas = [...propias, ...lz, ...laura];
-    $("cuenta").textContent = `${todas.length} programas`;
+    $("cuenta").textContent = !conectada ? "Conecta esta computadora para ver tus programas" : todas.length === 1 ? "1 programa" : `${todas.length} programas`;
     $("apps").innerHTML = todas.map((a) => `<button class="tile${a.apagada ? " apagada" : ""}" style="background:${AZUL[a.id]}" data-accion="${esc(a.accion)}">${a.est ? `<span class="est">${esc(a.est)}</span>` : ""}<span class="gl"><svg viewBox="0 0 24 24">${G[a.id]}</svg></span><b>${esc(a.n)}<small>${esc(a.s)}</small></b></button>`).join("");
     bordes();
   }
@@ -235,7 +243,7 @@
     if (conectada) {
       try {
         const e = await invoke("api_get", { ruta: "/api/isla/estado" });
-        persona = { nombre: e.persona?.nombre ?? "", cargo: e.persona?.cargo ?? null, tareas: e.tareas?.length ?? 0, aprobaciones: e.aprobaciones?.total ?? 0 };
+        persona = { nombre: e.persona?.nombre ?? "", cargo: e.persona?.cargo ?? null, tareas: e.tareas?.length ?? 0, aprobaciones: e.aprobaciones?.total ?? 0, programas: Array.isArray(e.programas) ? e.programas : null };
       } catch (err) {
         if (String(err) === "desconectada") conectada = false;
         persona = guardado("resumen-isla", null);
