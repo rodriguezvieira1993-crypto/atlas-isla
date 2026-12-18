@@ -504,8 +504,8 @@ fn turno(id: String, doc: Value, ficha: Value) {
         Ok(c) => c,
         Err(m) => return fin(None, Some(m), 0),
     };
-    let con = conector(&c.programa);
-    let mcp = json!({ "mcpServers": { con.clone(): { "type": "stdio", "command": cli, "args": [
+    let nombre_conector = conector(&c.programa);
+    let mcp = json!({ "mcpServers": { nombre_conector.clone(): { "type": "stdio", "command": cli, "args": [
         "mcp", "--bridge", format!("127.0.0.1:{puerto}"), "--control-token-file", llave
     ] } } });
     if std::fs::write(carpeta.join("mcp.json"), mcp.to_string()).is_err() {
@@ -523,7 +523,7 @@ fn turno(id: String, doc: Value, ficha: Value) {
     cmd.args(["--permission-mode", "auto", "--output-format", "stream-json", "--verbose"])
         .args(["--strict-mcp-config", "--mcp-config"])
         .arg(carpeta.join("mcp.json"))
-        .args(["--allowedTools", &format!("mcp__{con}")])
+        .args(["--allowedTools", &format!("mcp__{nombre_conector}")])
         .arg("--add-dir")
         .arg(&carpeta)
         .current_dir(&carpeta)
