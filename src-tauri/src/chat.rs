@@ -7,13 +7,17 @@
 //! usar el chat y publica su puerto y su llave en `PhotoCraftData\agent-connection.json`. Cada cambio queda en el Historial del documento; «Deshacer todo» lo hace el Lienzo
 //! volviendo a la instantánea «Antes de Laura» que toma antes de cada mensaje.
 //!
-//! Cada conversación: `%LOCALAPPDATA%\D21\Lienzo\chats\<id>\`
+//! Desde 2026-12-18 también el D21 Montaje (FilmCraft): cada conversación sabe de qué programa es
+//! (`programa`, id de `lienzo::APPS`) y usa el conector de ese programa (`filmcraft-cli mcp --bridge`,
+//! con su `FilmCraftData\agent-connection.json`), que tiene las mismas herramientas base.
+//!
+//! Cada conversación: `%LOCALAPPDATA%\D21\<Programa>\chats\<id>\`
 //!   chat.json   mensajes, estado y la sesión de Claude Code (para seguir la misma conversación)
 //!   adjuntos/   copia de lo que adjuntó el Director (Laura lee de aquí)
 //!   mcp.json    el conector del Lienzo
 //!   laura.log   lo que dijo Claude Code en cada turno (para entender un error)
 
-use crate::{laura, voz};
+use crate::{laura, lienzo, voz};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -54,6 +58,9 @@ pub struct Mensaje {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Chat {
     pub id: String,
+    /// De qué programa D21 es («lienzo», «filmcraft»…). Las conversaciones viejas son del Lienzo.
+    #[serde(default = "del_lienzo")]
+    pub programa: String,
     pub documento: String,
     #[serde(default)]
     pub sesion: Option<String>,
@@ -82,8 +89,21 @@ fn chats() -> &'static Mutex<HashMap<String, Chat>> {
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn carpeta_chats() -> Option<PathBuf> {
-    laura::base().map(|b| b.join("chats"))
+fn del_lienzo() -> String {
+    "lienzo".into()
+}
+
+fn es_video(programa: &str) -> bool {
+    programa == "filmcraft"
+}
+
+fn carpeta_chats(programa: &str) -> Option<PathBuf> {
+    lienzo::app(programa).ok().and_then(|a| lienzo::carpeta_de(&a)).map(|b| b.join("chats"))
+}
+
+/// El nombre del conector en Claude Code: «lienzo», «montaje»… (sus herramientas: mcp__<nombre>__*).
+fn conector(programa: &str) -> String {
+    lienzo::app(programa).map(|a| a.carpeta.to_lowercase()).unwrap_or_else(|_| "lienzo".into())
 }
 
 fn guardar(c: &Chat) {
@@ -101,8 +121,11 @@ fn cargar(id: &str) -> Option<Chat> {
     if let Some(c) = m.get(id) {
         return Some(c.clone());
     }
-    let carpeta = carpeta_chats()?.join(id);
-    let txt = std::fs::read_to_string(carpeta.join("chat.json")).ok()?;
+    // Si el launcher se reinició, se busca en la carpeta de cada programa D21.
+    let txt = lienzo::APPS
+        .iter()
+        .filter_map(|a| carpeta_chats(a.id))
+        .find_map(|c| std::fs::read_to_string(c.join(id).join("chat.json")).ok())?;
     let mut c: Chat = serde_json::from_str(&txt).ok()?;
     if c.estado == "pensando" {
         // El launcher se cerró a mitad de un turno.
@@ -182,13 +205,18 @@ pub fn estado(id: &str) -> Result<Value, String> {
 /// `{chat?, documento: {nombre, ancho, alto}, texto, adjuntos: [ruta], seleccion, ficha?}`.
 /// Sin `chat` (o con uno que ya no existe) empieza una conversación nueva.
 pub fn enviar(cuerpo: &Value) -> Result<Value, String> {
+    enviar_de("lienzo", cuerpo)
+}
+
+pub fn enviar_de(programa: &str, cuerpo: &Value) -> Result<Value, String> {
+    let app = lienzo::app(programa)?;
     if laura::claude_exe().is_none() {
         return Err("No encontré Claude Code en esta computadora.".into());
     }
     if !laura::tiene_agente_laura() {
         return Err("Laura no está instalada en esta computadora.".into());
     }
-    let raiz = carpeta_chats().ok_or("No encontré la carpeta del D21 Lienzo.")?;
+    let raiz = carpeta_chats(programa).ok_or_else(|| format!("No encontré la carpeta del {}.", app.nombre))?;
     let doc = cuerpo.get("documento").cloned().unwrap_or(Value::Null);
     let documento: String = texto(&doc, "nombre").chars().take(160).collect();
     let mensaje: String = texto(cuerpo, "texto").chars().take(TOPE_TEXTO).collect();
@@ -218,6 +246,7 @@ pub fn enviar(cuerpo: &Value) -> Result<Value, String> {
             std::fs::create_dir_all(carpeta.join("adjuntos")).map_err(|_| "No pude crear la carpeta del chat.")?;
             let c = Chat {
                 id: id.clone(),
+                programa: programa.to_string(),
                 documento: documento.clone(),
                 sesion: None,
                 mensajes: vec![],
@@ -316,14 +345,44 @@ fn etiqueta(herramienta: &str, entrada: &Value) -> String {
     }
 }
 
+/// Las reglas del chat en el D21 Montaje (video): mismas herramientas base que el Lienzo.
+fn reglas_video(carpeta: &str, raiz: &str, con: &str) -> String {
+    format!(
+        "Eres Laura y estás en el chat del D21 Montaje con Alejandro. Él te escribe desde el panel ATLAS del \
+editor de video y te ve trabajar en vivo.\n\n\
+CÓMO TRABAJAS EN ESTE CHAT\n\
+1. Trabajas EN VIVO sobre el proyecto que Alejandro tiene abierto, con las herramientas del conector «{con}» \
+(mcp__{con}__*). Empieza siempre con doc_inspect (proyecto y secuencia activa: pistas, clips, efectos) y aplica \
+los cambios con command_run o command_batch (command_list te da los ids y parámetros). Para ver cómo quedó, \
+render_frame en el segundo que te interese. Nada de fc.py, filmcraft-cli por consola ni ventanas nuevas de FilmCraft. \
+Tu MANUAL_FILMCRAFT.md sigue valiendo (ticks, pistas libres, trampas conocidas).\n\
+2. Cada cambio queda en el Historial (Ctrl+Z lo deshace). No guardes, no cierres y no sobrescribas el proyecto salvo \
+que te lo pida. Si te pide hacerlo en una copia, dilo y trabaja en la copia.\n\
+3. No exportes el video salvo que te lo pida: exportar es lento. Si te lo pide, exporta dentro de {carpeta}.\n\
+4. Archivos: los adjuntos de Alejandro están en {carpeta}\\adjuntos. El conector solo lee dentro de {raiz} y solo \
+escribe en {carpeta}: si necesitas algo de tu carpeta (marcas, logos, música), cópialo antes a {carpeta}\\insumos e \
+impórtalo desde ahí con media_import.\n\
+5. Tu respuesta va al chat del panel, que es angosto: corta, en español, tuteo neutral. Primero lo que hiciste en una \
+lista de 2 a 6 líneas (qué clip, qué pista, qué cambio); al final, lo que falta o lo que necesitas de él. Si aprendes \
+algo, anótalo en tu lista de siempre, pero aquí no hagas la retrospectiva larga.\n\
+6. Si algo no se puede, dilo sin rodeos; nunca digas que quedó algo que no quedó.\n\n"
+    )
+}
+
 /// Lo que se le dice a Laura en este turno.
 pub(crate) fn pedido(c: &Chat, doc: &Value, ficha: &Value) -> String {
     let ultimo = c.mensajes.iter().rev().find(|m| m.de == "tu");
     let primero = c.sesion.is_none();
     let carpeta = &c.carpeta;
-    let lienzo = laura::base().map(|b| b.to_string_lossy().to_string()).unwrap_or_default();
+    let lienzo = lienzo::app(&c.programa)
+        .ok()
+        .and_then(|a| lienzo::carpeta_de(&a))
+        .map(|b| b.to_string_lossy().to_string())
+        .unwrap_or_default();
     let mut s = String::new();
-    if primero {
+    if primero && es_video(&c.programa) {
+        s.push_str(&reglas_video(carpeta, &lienzo, &conector(&c.programa)));
+    } else if primero {
         s.push_str(&format!(
             "Eres Laura y estás en el chat del D21 Lienzo con Alejandro. Él te escribe desde el panel ATLAS del \
 editor y te ve trabajar en vivo.\n\n\
@@ -353,7 +412,7 @@ anótalo en tu lista de siempre, pero aquí no hagas la retrospectiva larga.\n\
                 ("titulo", "Título"),
                 ("copy", "Copy (va en el arte)"),
                 ("brief", "Brief"),
-                ("indicacion", "Indicación al diseñador"),
+                ("indicacion", if es_video(&c.programa) { "Indicación al filmmaker" } else { "Indicación al diseñador" }),
                 ("nota_pm", "Devolución del PM"),
             ] {
                 let v = texto(ficha, k);
@@ -435,16 +494,18 @@ fn turno(id: String, doc: Value, ficha: Value) {
 
     // 2. El conector del Lienzo (y nada más: menos memoria y Laura no se distrae).
     let carpeta = PathBuf::from(&c.carpeta);
-    let Some(cli) = laura::base().map(|b| b.join("photocraft-cli.exe")).filter(|p| p.is_file()) else {
-        return fin(None, Some("No encontré el photocraft-cli del D21 Lienzo. Actualiza el Lienzo desde el launcher.".into()), 0);
+    let Ok(app) = lienzo::app(&c.programa) else { return fin(None, Some("No conozco ese programa D21.".into()), 0) };
+    let Some(cli) = lienzo::carpeta_de(&app).map(|b| b.join(app.cli)).filter(|p| p.is_file()) else {
+        return fin(None, Some(format!("No encontré el {} de {}. Actualízalo desde el launcher.", app.cli, app.nombre)), 0);
     };
     // Puente explícito a la ventana abierta: el modo «búscala solo» del CLI caía en headless en las
     // pruebas del 2026-12-04; con --bridge y la llave que publica el Lienzo sí entra.
-    let (puerto, llave) = match conexion_del_lienzo() {
+    let (puerto, llave) = match conexion_de(&app) {
         Ok(c) => c,
         Err(m) => return fin(None, Some(m), 0),
     };
-    let mcp = json!({ "mcpServers": { "lienzo": { "type": "stdio", "command": cli, "args": [
+    let con = conector(&c.programa);
+    let mcp = json!({ "mcpServers": { con.clone(): { "type": "stdio", "command": cli, "args": [
         "mcp", "--bridge", format!("127.0.0.1:{puerto}"), "--control-token-file", llave
     ] } } });
     if std::fs::write(carpeta.join("mcp.json"), mcp.to_string()).is_err() {
@@ -462,7 +523,7 @@ fn turno(id: String, doc: Value, ficha: Value) {
     cmd.args(["--permission-mode", "auto", "--output-format", "stream-json", "--verbose"])
         .args(["--strict-mcp-config", "--mcp-config"])
         .arg(carpeta.join("mcp.json"))
-        .args(["--allowedTools", "mcp__lienzo"])
+        .args(["--allowedTools", &format!("mcp__{con}")])
         .arg("--add-dir")
         .arg(&carpeta)
         .current_dir(&carpeta)
@@ -535,8 +596,13 @@ fn turno(id: String, doc: Value, ficha: Value) {
 /// Puerto y archivo de llave que publica el Lienzo abierto con el permiso de agentes encendido
 /// (`PhotoCraftData\agent-connection.json`).
 pub(crate) fn conexion_del_lienzo() -> Result<(u16, String), String> {
-    let no = "El D21 Lienzo tiene que estar abierto para que Laura trabaje en tu documento. Ábrelo y vuelve a enviar.";
-    let f = laura::base().ok_or(no)?.join("PhotoCraftData").join("agent-connection.json");
+    conexion_de(&lienzo::lienzo())
+}
+
+/// Puerto y archivo de llave que publica un programa D21 abierto (`<Datos>\agent-connection.json`).
+pub(crate) fn conexion_de(app: &lienzo::App) -> Result<(u16, String), String> {
+    let no = format!("{} tiene que estar abierto para que Laura trabaje en tu documento. Ábrelo y vuelve a enviar.", app.nombre);
+    let f = lienzo::carpeta_de(app).ok_or(no.clone())?.join(app.datos).join("agent-connection.json");
     // En el primer mensaje el Lienzo enciende el permiso y envía a la vez: el archivo aparece en
     // su siguiente cuadro, así que se espera un poco antes de darlo por cerrado.
     for _ in 0..50 {
@@ -545,7 +611,7 @@ pub(crate) fn conexion_del_lienzo() -> Result<(u16, String), String> {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    Err(no.to_string())
+    Err(no)
 }
 
 pub(crate) fn leer_conexion(txt: &str) -> Option<(u16, String)> {
@@ -590,8 +656,13 @@ pub fn subir(id: &str, cuerpo: &Value) -> Result<Value, String> {
     let archivo = texto(cuerpo, "archivo");
     let real = Path::new(&archivo).canonicalize().map_err(|_| "No encontré la pieza exportada.")?;
     let raiz = Path::new(&c.carpeta).canonicalize().map_err(|_| "No encontré la carpeta del chat.")?;
-    if !real.starts_with(&raiz) || !laura::es_imagen(&archivo) {
-        return Err("La pieza tiene que ser un PNG o JPG exportado por el Lienzo.".into());
+    let video_ok = es_video(&c.programa) && laura::es_video_archivo(&archivo);
+    if !real.starts_with(&raiz) || !(laura::es_imagen(&archivo) || video_ok) {
+        return Err(if es_video(&c.programa) {
+            "La pieza tiene que ser un MP4, MOV, PNG o JPG exportado por el Montaje.".into()
+        } else {
+            "La pieza tiene que ser un PNG o JPG exportado por el Lienzo.".into()
+        });
     }
     if c.subida.as_deref() == Some("subiendo") {
         return Err("Ya se está subiendo.".into());
@@ -645,6 +716,7 @@ mod pruebas {
             subida: None,
             subida_error: None,
             carpeta: r"C:\c".into(),
+            programa: "lienzo".into(),
             creado: 0,
             pid: None,
             detenido: false,

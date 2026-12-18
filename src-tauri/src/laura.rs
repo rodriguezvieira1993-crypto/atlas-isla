@@ -5,7 +5,11 @@
 //! ventana) en una carpeta propia y le da el `photocraft-cli` del D21 Lienzo para armar la pieza
 //! por capas. Hasta `max` a la vez (1 a 5, arranca en 3; se elige en el panel); el resto espera.
 //!
-//! Carpeta de cada trabajo: `%LOCALAPPDATA%\D21\Lienzo\trabajos\<id>\`
+//! Desde 2026-12-18 también el D21 Montaje (FilmCraft): cada trabajo sabe de qué programa vino
+//! (`programa`: el id de `lienzo::APPS`), cada panel ve solo los suyos, y en video Laura arma un
+//! proyecto de FilmCraft (`proyecto`, .fcproj) y exporta el video en vez de un PSD.
+//!
+//! Carpeta de cada trabajo: `%LOCALAPPDATA%\D21\<Programa>\trabajos\<id>\`
 //!   encargo.json   la ficha tal como llegó de ATLAS
 //!   progreso.json  lo escribe Laura en cada paso: {"paso": "...", "porcentaje": 0-100}
 //!   resultado.json lo escribe Laura al terminar: {"psd", "entregables": [...], "notas"}
@@ -14,7 +18,7 @@
 //! «Subir a la ficha de ATLAS» lo pide el Director pieza por pieza: los entregables (PNG/JPG) van a
 //! la versión en curso del arte en Drive y la ficha pasa a revisión de arte del PM.
 
-use crate::{api, referencias};
+use crate::{api, lienzo, referencias};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -46,8 +50,14 @@ pub struct Trabajo {
     pub paso: String,
     pub porcentaje: u8,
     pub carpeta: String,
+    /// De qué programa D21 vino («lienzo», «filmcraft»…). Los trabajos viejos son del Lienzo.
+    #[serde(default = "del_lienzo")]
+    pub programa: String,
     #[serde(default)]
     pub psd: Option<String>,
+    /// El proyecto de FilmCraft que dejó Laura (D21 Montaje).
+    #[serde(default)]
+    pub proyecto: Option<String>,
     #[serde(default)]
     pub entregables: Vec<String>,
     #[serde(default)]
@@ -64,6 +74,14 @@ pub struct Trabajo {
     pid: Option<u32>,
     #[serde(skip)]
     encargo: Value,
+}
+
+fn del_lienzo() -> String {
+    "lienzo".into()
+}
+
+fn es_video(programa: &str) -> bool {
+    programa == "filmcraft"
 }
 
 fn lista() -> &'static Mutex<Vec<Trabajo>> {
@@ -138,22 +156,29 @@ fn archivo_del_trabajo(carpeta: &str, nombre: &str) -> Option<String> {
     (real.starts_with(&raiz) && real.is_file()).then(|| real.to_string_lossy().trim_start_matches(r"\\?\").to_string())
 }
 
-/// Lee resultado.json: true si la pieza está (PSD existente).
+/// Lee resultado.json: true si la pieza está (el PSD, o en video el proyecto de FilmCraft).
 fn leer_resultado(t: &mut Trabajo) -> bool {
     let f = Path::new(&t.carpeta).join("resultado.json");
     let Ok(txt) = std::fs::read_to_string(f) else { return false };
     let Ok(v) = serde_json::from_str::<Value>(txt.trim_start_matches('\u{feff}')) else { return false };
-    let Some(psd) = v.get("psd").and_then(Value::as_str).and_then(|p| archivo_del_trabajo(&t.carpeta, p)) else {
+    let video = es_video(&t.programa);
+    let clave = if video { "proyecto" } else { "psd" };
+    let Some(pieza) = v.get(clave).and_then(Value::as_str).and_then(|p| archivo_del_trabajo(&t.carpeta, p)) else {
         return false;
     };
-    t.psd = Some(psd);
+    if video {
+        t.proyecto = Some(pieza);
+    } else {
+        t.psd = Some(pieza);
+    }
+    let programa = t.programa.clone();
     t.entregables = v
         .get("entregables")
         .and_then(Value::as_array)
         .map(|a| {
             a.iter()
                 .filter_map(Value::as_str)
-                .filter(|n| es_imagen(n))
+                .filter(|n| es_entregable(&programa, n))
                 .filter_map(|n| archivo_del_trabajo(&t.carpeta, n))
                 .take(20)
                 .collect()
@@ -172,8 +197,27 @@ pub(crate) fn es_imagen(n: &str) -> bool {
     n.ends_with(".png") || n.ends_with(".jpg") || n.ends_with(".jpeg")
 }
 
-fn mime_de(n: &str) -> &'static str {
-    if n.to_ascii_lowercase().ends_with(".png") { "image/png" } else { "image/jpeg" }
+pub(crate) fn es_video_archivo(n: &str) -> bool {
+    let n = n.to_ascii_lowercase();
+    n.ends_with(".mp4") || n.ends_with(".mov")
+}
+
+/// Lo que se puede subir a la ficha: imágenes, y en video también el video exportado.
+fn es_entregable(programa: &str, n: &str) -> bool {
+    es_imagen(n) || (es_video(programa) && es_video_archivo(n))
+}
+
+pub(crate) fn mime_de(n: &str) -> &'static str {
+    let n = n.to_ascii_lowercase();
+    if n.ends_with(".png") {
+        "image/png"
+    } else if n.ends_with(".mp4") {
+        "video/mp4"
+    } else if n.ends_with(".mov") {
+        "video/quicktime"
+    } else {
+        "image/jpeg"
+    }
 }
 
 /// Lo último que dijo Claude Code (el evento `result` de stream-json), para explicar un error.
@@ -248,9 +292,15 @@ fn texto(f: &Value, k: &str) -> String {
 }
 
 pub fn encargo(ficha: &Value, carpeta: &str, refs: &[referencias::ParaLaura], fuera: &[String]) -> String {
+    encargo_de("lienzo", ficha, carpeta, refs, fuera)
+}
+
+pub fn encargo_de(programa: &str, ficha: &Value, carpeta: &str, refs: &[referencias::ParaLaura], fuera: &[String]) -> String {
+    let video = es_video(programa);
+    let nombre = lienzo::app(programa).map(|a| a.nombre).unwrap_or("D21 Lienzo");
     let mut s = String::new();
-    s.push_str("Eres Laura. Este es un encargo del D21 Lienzo: Alejandro eligió esta ficha de ATLAS en el panel y \
-pulsó «Ejecutar con Laura». No está mirando este chat: trabajas sola, de principio a fin, sin hacerle preguntas.\n\n");
+    s.push_str(&format!("Eres Laura. Este es un encargo del {nombre}: Alejandro eligió esta ficha de ATLAS en el panel y \
+pulsó «Ejecutar con Laura». No está mirando este chat: trabajas sola, de principio a fin, sin hacerle preguntas.\n\n"));
     s.push_str("FICHA DE ATLAS\n");
     for (k, nombre) in [
         ("cliente", "Cliente"),
@@ -260,7 +310,7 @@ pulsó «Ejecutar con Laura». No está mirando este chat: trabajas sola, de pri
         ("copy", "Copy (el texto que va en el arte)"),
         ("caption", "Pie de publicación (no va en el arte)"),
         ("brief", "Brief"),
-        ("indicacion", "Indicación al diseñador"),
+        ("indicacion", if video { "Indicación al filmmaker" } else { "Indicación al diseñador" }),
         ("nota_pm", "Devolución del PM (lo que hay que corregir)"),
     ] {
         let v = texto(ficha, k);
@@ -285,10 +335,21 @@ pulsó «Ejecutar con Laura». No está mirando este chat: trabajas sola, de pri
         for f in fuera {
             s.push_str(&format!("- {f}\n"));
         }
-        s.push_str(
+        s.push_str(if video {
+            "Mira cada referencia ANTES de editar: lo que subió el equipo y lo adjuntado en la revisión son material \
+de trabajo (las tomas, el estilo o la estructura a seguir); el ejemplo de IA solo orienta la idea.\n"
+        } else {
             "Mira cada imagen ANTES de diseñar: lo que subió el equipo y lo adjuntado en la revisión son material \
-de trabajo (producto real, estructura o estilo a seguir); el ejemplo de IA solo orienta la idea.\n",
-        );
+de trabajo (producto real, estructura o estilo a seguir); el ejemplo de IA solo orienta la idea.\n"
+        });
+    }
+    if video {
+        s.push_str(&format!(
+            "\nCARPETA DE ESTE TRABAJO: {carpeta}\nTodo lo que hagas (scripts, insumos, proyecto, video, notas) va aquí. \
+El encargo completo está en encargo.json.\n\n"
+        ));
+        s.push_str(ENCARGO_VIDEO);
+        return s;
     }
     s.push_str(&format!(
         "\nCARPETA DE ESTE TRABAJO: {carpeta}\nTodo lo que hagas (script, insumos, PSD, PNG, notas) va aquí. \
@@ -314,6 +375,26 @@ resultado.json es lo último que escribes: es la señal de que terminaste.\n\
     s
 }
 
+/// Cómo se trabaja un encargo del D21 Montaje (video).
+const ENCARGO_VIDEO: &str = "CÓMO SE TRABAJA EN ESTE MODO (VIDEO)\n\
+1. Sigue tu proceso de edición de reels como siempre: lee la ficha de marca del cliente en tu carpeta marcas/ \
+(si no existe, la de Drive), tu MANUAL_FILMCRAFT.md y, si el cliente tiene una receta aprobada de \
+reingenieria-reel, aplícala. El material crudo (tomas, audio) viene en las referencias y en la carpeta de \
+material de la ficha: si no hay tomas con qué editar, no inventes el video; deja el proyecto con lo que haya \
+(textos, estructura, música) y dilo claro en las notas.\n\
+2. FilmCraft: usa el del D21 Montaje. La variable FILMCRAFT_CLI ya apunta a su filmcraft-cli.exe y tu \
+herramientas/video/fc.py la respeta. NO abras ventanas de FilmCraft (nada de filmcraft.exe): el D21 Montaje abre \
+el proyecto solo cuando termines.\n\
+3. Progreso: al empezar cada paso escribe progreso.json en la carpeta del trabajo, así: \
+{\"paso\": \"<qué estás haciendo, corto y en español>\", \"porcentaje\": <0 a 100>}. Alejandro lo ve en la barra.\n\
+4. Al terminar guarda montaje.fcproj (el proyecto editable) y exporta el video final como pieza.mp4 \
+(h264, audio a -14 LUFS, el formato que pida la ficha; vertical 1080x1920 si no dice). Si hace falta portada, \
+guárdala como portada.png. Después escribe resultado.json: \
+{\"proyecto\": \"montaje.fcproj\", \"entregables\": [\"pieza.mp4\"], \"notas\": \"<3 a 6 líneas: qué hiciste y qué queda pendiente>\"}. \
+resultado.json es lo último que escribes: es la señal de que terminaste.\n\
+5. No subes nada a ATLAS ni le envías nada a nadie: Alejandro revisa el video y lo sube desde el D21 Montaje.\n\
+6. Cierra con tu retrospectiva corta, como siempre.\n";
+
 // ───────────────────────── La cola ─────────────────────────
 
 fn id_nuevo(ficha: &str) -> String {
@@ -325,14 +406,20 @@ fn id_nuevo(ficha: &str) -> String {
 
 /// Lo que ve el Lienzo: el máximo y los trabajos con su progreso al día.
 pub fn estado() -> Value {
+    estado_de("lienzo")
+}
+
+/// Lo que ve un programa D21: el máximo y SUS trabajos con su progreso al día.
+pub fn estado_de(programa: &str) -> Value {
     let mut v = lista().lock().unwrap();
     for t in v.iter_mut().filter(|t| t.estado == Estado::Trabajando) {
         leer_progreso(t);
     }
+    let suyos: Vec<&Trabajo> = v.iter().filter(|t| t.programa == programa).collect();
     json!({
         "max": MAX.load(Ordering::Relaxed),
         "listo_para_laura": claude_exe().is_some() && tiene_agente_laura(),
-        "trabajos": *v,
+        "trabajos": suyos,
     })
 }
 
@@ -343,13 +430,18 @@ pub fn fijar_max(n: usize) {
 
 /// Pone en cola las fichas. Una ficha que ya está en cola o trabajando no se repite.
 pub fn encolar(fichas: &[Value]) -> Result<usize, String> {
+    encolar_de("lienzo", fichas)
+}
+
+pub fn encolar_de(programa: &str, fichas: &[Value]) -> Result<usize, String> {
+    let app = lienzo::app(programa)?;
     if claude_exe().is_none() {
         return Err("No encontré Claude Code en esta computadora.".into());
     }
     if !tiene_agente_laura() {
         return Err("Laura no está instalada en esta computadora.".into());
     }
-    let raiz = carpeta_trabajos().ok_or("No encontré la carpeta del D21 Lienzo.")?;
+    let raiz = lienzo::carpeta_de(&app).map(|c| c.join("trabajos")).ok_or_else(|| format!("No encontré la carpeta del {}.", app.nombre))?;
     let mut n = 0;
     {
         let mut v = lista().lock().unwrap();
@@ -358,7 +450,7 @@ pub fn encolar(fichas: &[Value]) -> Result<usize, String> {
             if ficha.is_empty() || ficha.len() > 64 {
                 continue;
             }
-            if v.iter().any(|t| t.ficha == ficha && matches!(t.estado, Estado::EnCola | Estado::Trabajando)) {
+            if v.iter().any(|t| t.ficha == ficha && t.programa == programa && matches!(t.estado, Estado::EnCola | Estado::Trabajando)) {
                 continue;
             }
             let id = id_nuevo(&ficha);
@@ -374,7 +466,9 @@ pub fn encolar(fichas: &[Value]) -> Result<usize, String> {
                 paso: "En espera".into(),
                 porcentaje: 0,
                 carpeta: carpeta.to_string_lossy().to_string(),
+                programa: programa.to_string(),
                 psd: None,
+                proyecto: None,
                 entregables: vec![],
                 notas: None,
                 error: None,
@@ -408,13 +502,13 @@ fn repartir() {
                 t.paso = "Leyendo la ficha y la marca".into();
                 t.porcentaje = 2;
                 activos += 1;
-                arrancar.push((t.id.clone(), t.carpeta.clone(), t.encargo.clone()));
+                arrancar.push((t.id.clone(), t.carpeta.clone(), t.encargo.clone(), t.programa.clone()));
             }
         }
         guardar(&v);
     }
-    for (id, carpeta, ficha) in arrancar {
-        std::thread::spawn(move || correr(id, carpeta, ficha));
+    for (id, carpeta, ficha, programa) in arrancar {
+        std::thread::spawn(move || correr(id, carpeta, ficha, programa));
     }
 }
 
@@ -427,7 +521,7 @@ fn con<F: FnOnce(&mut Trabajo)>(id: &str, f: F) {
 }
 
 /// Un trabajo, de punta a punta: arranca a Laura, espera y lee el resultado.
-fn correr(id: String, carpeta: String, ficha: Value) {
+fn correr(id: String, carpeta: String, ficha: Value, programa: String) {
     let fallo = |m: String| {
         con(&id, |t| {
             if t.estado != Estado::Cancelada {
@@ -445,7 +539,7 @@ fn correr(id: String, carpeta: String, ficha: Value) {
     let (refs, fuera) = referencias::para_laura(&ficha, Path::new(&carpeta));
     let mut cmd = Command::new(claude);
     cmd.arg("-p")
-        .arg(encargo(&ficha, &carpeta, &refs, &fuera))
+        .arg(encargo_de(&programa, &ficha, &carpeta, &refs, &fuera))
         .args(["--agent", "laura", "--permission-mode", "auto", "--output-format", "stream-json", "--verbose"])
         .arg("--add-dir")
         .arg(&carpeta)
@@ -456,8 +550,12 @@ fn correr(id: String, carpeta: String, ficha: Value) {
     if let Some(l) = carpeta_laura() {
         cmd.arg("--add-dir").arg(l);
     }
-    if let Some(b) = base() {
-        cmd.env("PHOTOCRAFT_CLI", b.join("photocraft-cli.exe"));
+    // El motor del programa D21 que pidió el trabajo (photocraft-cli del Lienzo, filmcraft-cli del Montaje).
+    if let Ok(app) = lienzo::app(&programa) {
+        if let Some(b) = lienzo::carpeta_de(&app) {
+            let var = if es_video(&programa) { "FILMCRAFT_CLI" } else { "PHOTOCRAFT_CLI" };
+            cmd.env(var, b.join(app.cli));
+        }
     }
     #[cfg(windows)]
     {
@@ -541,7 +639,8 @@ fn cliente_subida() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
         reqwest::Client::builder()
-            .timeout(Duration::from_secs(600))
+            // Una hora: un video con una conexión lenta tarda (antes 10 min, pensado para imágenes).
+            .timeout(Duration::from_secs(3600))
             .build()
             .expect("cliente http")
     })
@@ -597,11 +696,12 @@ pub(crate) async fn subir_ahora(ficha: &str, archivos: &[String], nota: &str) ->
     for a in archivos {
         let ruta = Path::new(a);
         let nombre = ruta.file_name().and_then(|n| n.to_str()).unwrap_or("pieza.png").to_string();
-        let bytes = std::fs::read(ruta).map_err(|_| format!("No pude leer {nombre}."))?;
+        // Se sube leyendo del disco de a poco: un video no se carga entero en memoria.
+        let tamano = std::fs::metadata(ruta).map_err(|_| format!("No pude leer {nombre}."))?.len();
         let r = api::pedido(
             reqwest::Method::POST,
             "/api/isla/fichas/arte",
-            Some(json!({ "cardId": ficha, "nombre": nombre, "mime": mime_de(&nombre), "tamano": bytes.len() })),
+            Some(json!({ "cardId": ficha, "nombre": nombre, "mime": mime_de(&nombre), "tamano": tamano })),
         )
         .await
         .map_err(explicar)?;
@@ -612,10 +712,12 @@ pub(crate) async fn subir_ahora(ficha: &str, archivos: &[String], nota: &str) ->
         if !url.starts_with("https://www.googleapis.com/") {
             return Err("ATLAS dio una dirección de subida extraña.".into());
         }
+        let archivo = tokio::fs::File::open(ruta).await.map_err(|_| format!("No pude leer {nombre}."))?;
         let put = cliente_subida()
             .put(url)
             .header("content-type", mime_de(&nombre))
-            .body(bytes)
+            .header("content-length", tamano)
+            .body(reqwest::Body::from(archivo))
             .send()
             .await
             .map_err(|_| format!("No se pudo subir {nombre} a Drive."))?;
@@ -696,7 +798,9 @@ mod pruebas {
             paso: String::new(),
             porcentaje: 0,
             carpeta: dir.to_string_lossy().to_string(),
+            programa: "lienzo".into(),
             psd: None,
+            proyecto: None,
             entregables: vec![],
             notas: None,
             error: None,
