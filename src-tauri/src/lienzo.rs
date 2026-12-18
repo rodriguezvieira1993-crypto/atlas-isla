@@ -35,7 +35,7 @@ pub struct App {
 /// Los programas D21 publicados o en preparación. Uno nuevo se suma aquí.
 pub const APPS: &[App] = &[
     App { id: "lienzo", nombre: "D21 Lienzo", carpeta: "Lienzo", repo: "d21-lienzo", manifiesto: "lienzo.json", exe: "photocraft.exe", cli: "photocraft-cli.exe", datos: "PhotoCraftData" },
-    App { id: "filmcraft", nombre: "D21 Montaje", carpeta: "Montaje", repo: "d21-montaje", manifiesto: "montaje.json", exe: "filmcraft.exe", cli: "filmcraft-cli.exe", datos: "FilmCraftData" },
+    App { id: "filmcraft", nombre: "D21 Montaje", carpeta: "Montaje", repo: "d21-montaje", manifiesto: "montaje.json", exe: "filmcraft.exe", cli: "filmcraft-cli.exe", datos: "data" },
 ];
 
 pub fn app(id: &str) -> Result<App, String> {

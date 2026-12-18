@@ -8,8 +8,8 @@
 //! volviendo a la instantánea «Antes de Laura» que toma antes de cada mensaje.
 //!
 //! Desde 2026-12-18 también el D21 Montaje (FilmCraft): cada conversación sabe de qué programa es
-//! (`programa`, id de `lienzo::APPS`) y usa el conector de ese programa (`filmcraft-cli mcp --bridge`,
-//! con su `FilmCraftData\agent-connection.json`), que tiene las mismas herramientas base.
+//! (`programa`, id de `lienzo::APPS`) y usa el conector de ese programa (`filmcraft-cli mcp`,
+//! con su `data\agent-connection.json`), que tiene las mismas herramientas base.
 //!
 //! Cada conversación: `%LOCALAPPDATA%\D21\<Programa>\chats\<id>\`
 //!   chat.json   mensajes, estado y la sesión de Claude Code (para seguir la misma conversación)
@@ -505,9 +505,14 @@ fn turno(id: String, doc: Value, ficha: Value) {
         Err(m) => return fin(None, Some(m), 0),
     };
     let nombre_conector = conector(&c.programa);
-    let mcp = json!({ "mcpServers": { nombre_conector.clone(): { "type": "stdio", "command": cli, "args": [
-        "mcp", "--bridge", format!("127.0.0.1:{puerto}"), "--control-token-file", llave
-    ] } } });
+    // El Montaje no usa --bridge (en FilmCraft está en desuso): su `mcp` encuentra la ventana
+    // abierta por el mismo agent-connection.json, que aquí solo confirma que está abierta.
+    let args: Vec<String> = if es_video(&c.programa) {
+        vec!["mcp".into()]
+    } else {
+        vec!["mcp".into(), "--bridge".into(), format!("127.0.0.1:{puerto}"), "--control-token-file".into(), llave]
+    };
+    let mcp = json!({ "mcpServers": { nombre_conector.clone(): { "type": "stdio", "command": cli.clone(), "args": args } } });
     if std::fs::write(carpeta.join("mcp.json"), mcp.to_string()).is_err() {
         return fin(None, Some("No pude preparar el conector del Lienzo.".into()), 0);
     }
@@ -533,6 +538,7 @@ fn turno(id: String, doc: Value, ficha: Value) {
     if let Some(l) = laura::carpeta_laura() {
         cmd.arg("--add-dir").arg(l);
     }
+    cmd.env(if es_video(&c.programa) { "FILMCRAFT_CLI" } else { "PHOTOCRAFT_CLI" }, &cli);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -656,8 +662,10 @@ pub fn subir(id: &str, cuerpo: &Value) -> Result<Value, String> {
     let archivo = texto(cuerpo, "archivo");
     let real = Path::new(&archivo).canonicalize().map_err(|_| "No encontré la pieza exportada.")?;
     let raiz = Path::new(&c.carpeta).canonicalize().map_err(|_| "No encontré la carpeta del chat.")?;
-    let video_ok = es_video(&c.programa) && laura::es_video_archivo(&archivo);
-    if !real.starts_with(&raiz) || !(laura::es_imagen(&archivo) || video_ok) {
+    // En el Montaje la persona elige el video ya exportado, donde lo haya guardado; las imágenes
+    // siguen saliendo solo de la carpeta del chat.
+    let video_ok = es_video(&c.programa) && laura::es_video_archivo(&archivo) && real.is_file();
+    if !(video_ok || (real.starts_with(&raiz) && laura::es_imagen(&archivo))) {
         return Err(if es_video(&c.programa) {
             "La pieza tiene que ser un MP4, MOV, PNG o JPG exportado por el Montaje.".into()
         } else {
