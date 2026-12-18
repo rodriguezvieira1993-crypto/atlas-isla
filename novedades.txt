@@ -1,1 +1,1 @@
-Cada cargo ve en el launcher solo sus programas: el Director los elige en ATLAS (Admin › Isla de escritorio › Programas del launcher). Sin conectar la computadora solo aparece ATLAS.
+Llega D21 Montaje, el FilmCraft de D21 con ATLAS y Laura: se instala desde el launcher y toma el lugar de FilmCraft. Laura puede editar en él y subir el video a la ficha de ATLAS.
